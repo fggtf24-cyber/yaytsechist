@@ -308,7 +308,7 @@ details[open] summary::before{content:"";transform:rotate(90deg)}
 #mCtx button:hover,#mCtx button:focus-visible{background:var(--hover)}
 
 /* удаление программ */
-#appTools{display:flex;align-items:center;gap:24px;margin-top:16px;flex:none}
+#appTools{display:flex;align-items:center;gap:8px;margin-top:16px;flex:none}
 #appQuery{flex:1;min-width:0;max-width:340px;height:28px;padding:0 12px;border:0;border-radius:6px;background:var(--hover);box-shadow:inset 0 0 0 1px rgba(255,255,255,.094);color:var(--ink);font:14px var(--sans);user-select:text;-webkit-user-select:text}
 #appQuery:focus{outline:0;box-shadow:inset 0 0 0 1px var(--accent)}
 #appQuery::placeholder{color:var(--muted)}
@@ -323,6 +323,127 @@ details[open] summary::before{content:"";transform:rotate(90deg)}
 #appBtn{max-width:420px;overflow:hidden;text-overflow:ellipsis}
 .sheet ol{max-height:46vh;overflow-y:auto;scrollbar-width:thin}
 .sheet .row .name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* перенос программ: диски — колонки, программу берёшь и бросаешь на другой диск, перенос — как AirDrop */
+:root{--spring:cubic-bezier(.3,1.4,.5,1);--glass:rgba(37,37,37,.92)}
+#s7 .tools{align-items:center;gap:10px}
+#s7 .head{gap:12px}
+#s7 .head h2{white-space:nowrap}
+#mvQuery{width:170px;height:28px;padding:0 12px;border:0;border-radius:8px;background:var(--hover);box-shadow:inset 0 0 0 1px rgba(255,255,255,.094);color:var(--ink);font:14px var(--sans);user-select:text;-webkit-user-select:text}
+#mvQuery:focus{outline:0;box-shadow:inset 0 0 0 1px var(--accent)}
+#mvQuery::placeholder{color:var(--muted)}
+/* сортировка: одна иконка ⇅, по нажатию — варианты тоже иконками */
+.sortBtn{display:inline-flex;align-items:center;gap:3px;height:28px;padding:0 8px;border-radius:8px;color:var(--muted);transition:background .12s,color .12s}
+.sortBtn:hover,.sortBtn[aria-expanded=true]{background:var(--hover);color:var(--ink)}
+.ibtn.icon{width:28px;height:28px;border-radius:8px}
+#sortPop{position:fixed;z-index:26;display:flex;gap:2px;padding:4px;border-radius:12px;background:var(--pop);box-shadow:var(--shadow);animation:pop .14s ease-out;transform-origin:top right}
+#sortPop button{display:grid;place-items:center;width:34px;height:32px;border-radius:8px;color:var(--muted);transition:background .12s,color .12s}
+#sortPop button:hover{background:var(--hover);color:var(--ink)}
+#sortPop button[aria-checked=true]{background:rgba(35,131,226,.22);color:#8CC4FF}
+#mvCtx hr{border:0;height:1px;margin:4px 6px;background:var(--line)}
+#mvCtx .danger{color:#FF8A80}
+.drvInfo b span{font-weight:400;color:var(--muted);margin-left:6px}
+#mvBoard{flex:1;min-height:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(232px,1fr);gap:14px;margin-top:18px;overflow-x:auto;scrollbar-width:thin;padding:2px 2px 6px}
+.drv{position:relative;display:flex;flex-direction:column;min-height:0;border-radius:20px;background:linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,.018));box-shadow:inset 0 0 0 1px rgba(255,255,255,.06);transition:transform .4s var(--spring),box-shadow .25s,background .25s,opacity .25s}
+.drvHead{display:flex;align-items:center;gap:12px;padding:16px 16px 10px}
+.drvHead .disk{flex:none;width:50px;height:50px;filter:drop-shadow(0 5px 10px rgba(0,0,0,.35))}
+.drvInfo{flex:1;min-width:0}
+.drvInfo b{display:block;font:600 15px var(--sans);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.drvInfo small{display:block;margin-top:2px;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cap{display:block;height:5px;margin-top:7px;border-radius:3px;background:rgba(255,255,255,.08);overflow:hidden}
+.cap i{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,#2383E2,#5AB0FF);transition:width .8s cubic-bezier(.2,.7,.3,1)}
+.cap.low i{background:linear-gradient(90deg,#E5484D,#FF8A7A)}
+.drv.scan .drvHead .disk{animation:breathe 1.8s ease-in-out infinite}
+@keyframes breathe{50%{transform:scale(1.06);filter:drop-shadow(0 5px 16px rgba(35,131,226,.45))}}
+.dest{display:flex;align-items:center;gap:7px;margin:0 12px 6px;padding:7px 10px;border-radius:11px;font-size:12px;color:var(--muted);text-align:left;background:rgba(255,255,255,.035);transition:background .12s,color .12s}
+.dest:hover{background:var(--hover);color:var(--ink)}
+.dest svg{flex:none}
+.dest span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.drvList{flex:1;min-height:0;overflow-y:auto;scrollbar-width:thin;padding:2px 8px 10px;display:grid;align-content:start;gap:2px}
+.tile{position:relative;display:grid;grid-template-columns:40px minmax(0,1fr) auto;align-items:center;gap:11px;padding:7px 8px;border-radius:13px;cursor:grab;touch-action:none;outline-offset:-2px;transition:background .15s,opacity .25s,transform .25s var(--spring)}
+.tile:hover{background:var(--hover)}
+.tile.lifted{opacity:.22;transform:scale(.94)}
+.tile.land{animation:land .9s var(--spring)}
+@keyframes land{0%{transform:scale(.55);opacity:0;background:rgba(35,131,226,.35)}45%{opacity:1}100%{transform:none;background:transparent}}
+.appic{position:relative;display:grid;place-items:center;width:40px;height:40px;border-radius:11px;overflow:hidden;flex:none}
+.appic img{width:34px;height:34px;object-fit:contain;-webkit-user-drag:none;pointer-events:none}
+.appic.letter{font:700 18px var(--sans);color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.25);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}
+.tt{min-width:0}
+.tt b{display:block;font:500 14px var(--sans);color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tt small{display:block;margin-top:1px;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.badge{padding:2px 8px;border-radius:99px;font-size:11px;font-weight:600;color:#8CC4FF;background:rgba(35,131,226,.16);white-space:nowrap}
+.skel{pointer-events:none}
+.skel .appic,.skel b,.skel small{border-radius:7px;background:linear-gradient(90deg,rgba(255,255,255,.04) 25%,rgba(255,255,255,.1) 50%,rgba(255,255,255,.04) 75%);background-size:300% 100%;animation:shimmer 1.4s linear infinite}
+.skel b{width:72%;height:12px}.skel small{width:42%;height:10px;margin-top:6px}
+@keyframes shimmer{from{background-position:100% 0}to{background-position:0 0}}
+.empty{padding:26px 14px;text-align:center;font-size:13px;line-height:1.5;color:var(--muted)}
+/* перетаскивание: программа «отрывается» от списка, диски-цели подсвечиваются */
+#mvGhost{position:fixed;left:0;top:0;z-index:30;pointer-events:none;border-radius:14px;background:rgba(48,48,48,.9);backdrop-filter:blur(16px);box-shadow:0 22px 48px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.09);transition:scale .3s var(--spring),rotate .3s var(--spring),opacity .3s}
+#mvGhost .tile{background:none;cursor:grabbing}
+#mvGhost.up{scale:1.06;rotate:-2.5deg}
+#mvGhost.back{transition:translate .5s var(--spring),scale .5s var(--spring),rotate .5s var(--spring)}
+#mvGhost.drop{transition:translate .4s cubic-bezier(.5,0,.4,1),scale .4s cubic-bezier(.5,0,.4,1),opacity .4s;scale:.25;opacity:0}
+body.grabbing,body.grabbing *{cursor:grabbing!important}
+#mvBoard.dragging .drv.src{opacity:.6}
+#mvBoard.dragging .drv.can{box-shadow:inset 0 0 0 1.5px rgba(35,131,226,.4);transform:translateY(-2px)}
+.drv.over{transform:scale(1.02)!important;background:linear-gradient(180deg,rgba(35,131,226,.2),rgba(35,131,226,.06));box-shadow:inset 0 0 0 2px var(--accent),0 16px 44px rgba(35,131,226,.28)!important}
+.drop{position:absolute;inset:0;z-index:2;display:grid;place-items:center;align-content:center;gap:8px;border-radius:20px;text-align:center;pointer-events:none;opacity:0;background:rgba(22,24,28,.62);backdrop-filter:blur(4px);transition:opacity .2s}
+.drv.over .drop{opacity:1}
+.drop b{font:600 15px var(--sans);color:var(--ink);margin-top:6px}
+.drop small{max-width:80%;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rings{position:relative;display:grid;place-items:center;width:96px;height:96px}
+.rings i{position:absolute;inset:0;border-radius:50%;border:2px solid var(--accent);opacity:0}
+.drv.over .rings i{animation:ripple 1.8s ease-out infinite}
+.rings i:nth-child(2){animation-delay:.6s!important}.rings i:nth-child(3){animation-delay:1.2s!important}
+.rings .disk{width:56px;height:56px;filter:drop-shadow(0 6px 14px rgba(0,0,0,.4))}
+.drv.over .rings .disk{animation:breathe 1.2s ease-in-out infinite}
+@keyframes ripple{0%{transform:scale(.4);opacity:.9}100%{transform:scale(1.3);opacity:0}}
+#mvCtx{position:fixed;z-index:25;display:grid;min-width:220px;padding:4px;border-radius:10px;background:var(--pop);box-shadow:var(--shadow);animation:pop .12s ease-out;transform-origin:top left}
+#mvCtx button{padding:7px 10px;border-radius:6px;text-align:left;font-size:14px}
+#mvCtx button:hover,#mvCtx button:focus-visible{background:var(--hover);outline:0}
+/* окно переноса: два диска, между ними по дуге летит программа */
+#mvSheet{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:rgba(0,0,0,.42);backdrop-filter:blur(8px);animation:fade .2s ease-out}
+.mvCard{width:min(500px,92vw);padding:18px 26px 22px;border-radius:26px;background:var(--glass);box-shadow:0 0 0 1px rgba(255,255,255,.08),0 30px 80px rgba(0,0,0,.6);animation:sheetIn .45s var(--spring)}
+@keyframes sheetIn{from{opacity:0;transform:translateY(24px) scale(.92)}}
+.mvCard.shake{animation:shake .45s}
+@keyframes shake{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+.mvStage{position:relative;height:150px;margin-bottom:6px}
+.mvPath{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.mvPath path{fill:none;stroke:rgba(255,255,255,.16);stroke-width:2;stroke-dasharray:2 8;stroke-linecap:round;transition:stroke .3s}
+.sending .mvPath path{stroke:rgba(90,176,255,.7);animation:march .5s linear infinite}
+@keyframes march{to{stroke-dashoffset:-10}}
+.mvDisk{position:absolute;top:66px;width:96px;margin-left:-48px;text-align:center}
+.mvDisk .disk{position:relative;z-index:1;display:block;width:58px;height:58px;margin:0 auto;filter:drop-shadow(0 6px 14px rgba(0,0,0,.4))}
+.mvDisk b{display:block;margin-top:3px;font:600 13px var(--sans);color:var(--ink)}
+.mvDisk .rings{position:absolute;left:50%;top:29px;width:96px;height:96px;margin:-48px 0 0 -48px}
+.sending .mvDisk .rings i{animation:ripple 2s ease-out infinite}
+.done #mvTo .rings i{animation:ripple 1s ease-out 2}
+.done #mvTo .disk{animation:receive .7s var(--spring)}
+@keyframes receive{35%{transform:scale(1.16)}}
+.mvOk{position:absolute;z-index:2;left:50%;top:38px;display:grid;place-items:center;width:24px;height:24px;margin-left:12px;border-radius:50%;background:#30A46C;box-shadow:0 0 0 3px var(--glass);transform:scale(0);transition:transform .5s var(--spring) .1s}
+.done .mvOk{transform:scale(1)}
+.mvFly{position:absolute;left:0;top:0;z-index:3;display:grid;place-items:center;width:64px;height:64px;margin:-32px 0 0 -32px;will-change:transform}
+.mvFly .appic{width:46px;height:46px;border-radius:13px;background:rgba(60,60,60,.9);box-shadow:0 10px 26px rgba(0,0,0,.5),inset 0 0 0 1px rgba(255,255,255,.08)}
+.mvFly .appic img{width:38px;height:38px}
+.mvRing{position:absolute;inset:0;width:64px;height:64px;transform:rotate(-90deg);opacity:0;transition:opacity .3s}
+.sending .mvRing,.done .mvRing{opacity:1}
+.mvRing circle{fill:none;stroke-width:3.5}
+.mvRing .bg{stroke:rgba(255,255,255,.1)}
+.mvRing .fg{stroke:#5AB0FF;stroke-linecap:round;stroke-dasharray:182.2}
+.mvCard h3{font:600 19px/1.3 var(--sans);color:#EDEDED;text-align:center;overflow-wrap:anywhere}
+#mvText{min-height:20px;margin-top:6px;font-size:14px;line-height:1.45;color:var(--muted);text-align:center}
+#mvFile{margin-top:4px;text-align:center}
+#mvFacts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px 16px;margin:16px 0 2px;padding:12px 14px;border-radius:14px;background:rgba(255,255,255,.04);font-size:13px}
+#mvFacts:empty{display:none}
+#mvFacts dt{color:var(--muted)}
+#mvFacts dd{color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#mvWarn{margin-top:12px;padding:10px 14px;border-radius:14px;background:rgba(229,72,77,.13);color:#FFB4AE;font-size:13px;line-height:1.45}
+.mvCard .actions{margin-top:18px}
+.mvCard .act{height:42px;border-radius:13px;font-size:15px}
+@media (prefers-reduced-motion:reduce){
+  .tile,.drv,#mvGhost,.mvCard,.mvOk{transition:none!important;animation:none!important}
+  .rings i,.mvPath path,.drv.scan .drvHead .disk,.skel *{animation:none!important}
+}
 
 /* анимации: только прозрачность и сдвиг, их видеокарта рисует бесплатно */
 section:not([hidden]){animation:page .22s cubic-bezier(.2,.7,.3,1)}
@@ -341,6 +462,9 @@ section:not([hidden]){animation:page .22s cubic-bezier(.2,.7,.3,1)}
   <radialGradient id="gBoiled" cx=".38" cy=".3" r=".85"><stop offset="0" stop-color="#FFFFFF"/><stop offset=".65" stop-color="#FAF9F5"/><stop offset="1" stop-color="#D9D4C6"/></radialGradient>
   <path id="eggPath" d="M30 2C45 2 56 28 56 46C56 62 44 74 30 74C16 74 4 62 4 46C4 28 15 2 30 2Z"/>
   <clipPath id="cEgg"><use href="#eggPath"/></clipPath>
+  <linearGradient id="gDiskTop" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8A95A8"/><stop offset="1" stop-color="#58627A"/></linearGradient>
+  <linearGradient id="gDiskSys" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5AAEFF"/><stop offset="1" stop-color="#2267C9"/></linearGradient>
+  <linearGradient id="gDiskSide" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3A404C"/><stop offset="1" stop-color="#22262D"/></linearGradient>
   <g id="specks" fill="#8F4F2F" opacity=".5"><circle cx="22" cy="18" r="1"/><circle cx="38" cy="26" r="1.3"/><circle cx="16" cy="38" r="1.2"/><circle cx="31" cy="42" r=".9"/><circle cx="45" cy="46" r="1.1"/><circle cx="24" cy="58" r="1.3"/><circle cx="40" cy="62" r=".9"/></g>
 </defs></svg>
 
@@ -358,6 +482,8 @@ section:not([hidden]){animation:page .22s cubic-bezier(.2,.7,.3,1)}
       <div><b>Память</b><span id="tRam">—</span></div></button>
     <button class="cell" data-view="s6"><svg viewBox="0 0 60 76" aria-hidden="true"><g clip-path="url(#cEgg)"><polygon points="0,50 10,42 20,52 30,42 40,52 50,42 60,50 60,76 0,76" fill="url(#gShell)"/></g><g transform="translate(-3 -10) rotate(-14 30 46)"><g clip-path="url(#cEgg)"><polygon points="0,0 60,0 60,50 50,42 40,52 30,42 20,52 10,42 0,50" fill="url(#gShell)"/></g></g></svg>
       <div><b>Удаление программ</b><span id="tApps">—</span></div></button>
+    <button class="cell" data-view="s7"><svg viewBox="0 0 60 76" aria-hidden="true"><use href="#eggPath" fill="url(#gShell)"/><path d="M13 47h30M33 37l10 10-10 10" fill="none" stroke="#2383E2" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div><b>Перенос программ</b><span id="tMove">не проверено</span></div></button>
   </nav>
   <div class="railEnd">
     <div id="upd" hidden><span id="updText" aria-live="polite"></span>
@@ -444,16 +570,25 @@ section:not([hidden]){animation:page .22s cubic-bezier(.2,.7,.3,1)}
   <h2>Удаление программ</h2>
   <p class="sub" id="appSum">Загрузка</p>
   <div id="appTools"><input id="appQuery" type="search" placeholder="Найти программу" aria-label="Поиск программы">
-    <div class="seg" id="appSort" aria-label="Сортировка"><button data-sort="name">По алфавиту</button><button data-sort="size">По размеру</button><button data-sort="used" title="Сверху те, что дольше всех не открывали">Давно не открывал</button></div></div>
+    <span id="appSortBtn"></span></div>
   <div class="body" id="appList"></div>
   <div class="actions"><button class="act accent" id="appBtn" onclick="appRemove()" disabled>Удалить программу</button>
     <button class="link" id="appLeft" onclick="appLeftovers()" disabled>Только найти остатки</button>
     <button class="link" id="appAdobe" onclick="adobeLeftovers()" title="Папки и ярлыки версий Adobe, которых на компьютере уже нет">Остатки Adobe</button></div>
 </section>
 
+<section id="s7" class="wide" hidden>
+  <div class="head"><h2>Перенос программ</h2>
+    <div class="tools"><input id="mvQuery" type="search" placeholder="Найти программу" aria-label="Поиск программы">
+      <span id="mvSortBtn"></span>
+      <button class="ibtn icon" id="mvAgain" onclick="mvScan()" title="Искать заново" aria-label="Искать заново">
+        <svg viewBox="0 0 16 16" width="15" height="15"><path d="M13 6A5.5 5.5 0 1 0 13.5 9M13 1.5V6H8.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button></div></div>
+  <p class="sub" id="mvSum" hidden></p>
+  <div id="mvBoard"></div>
+</section>
+
 <section id="s4" hidden>
   <h2>Настройки</h2>
-  <p class="sub">В фоне работают значок в трее и автоочистка памяти, даже когда окно закрыто.</p>
   <div class="body">
     <div id="tray"></div>
     <div class="row info"><span>Язык</span><div class="seg" id="langSeg"><button data-lang="ru">Русский</button><button data-lang="en">English</button></div></div>
@@ -466,9 +601,27 @@ section:not([hidden]){animation:page .22s cubic-bezier(.2,.7,.3,1)}
   <button role="menuitem" onclick="mDelete()">В корзину</button>
   <button role="menuitem" onclick="mDelete(true)">Удалить навсегда</button>
 </div>
+<div id="mvCtx" role="menu" hidden></div>
+<div id="sortPop" role="menu" hidden></div>
 </main>
 
 <div id="mTip" hidden></div>
+
+<div id="mvGhost" hidden></div>
+<div id="mvSheet" hidden><div class="mvCard" id="mvCard" role="dialog" aria-modal="true" aria-labelledby="mvTitle">
+  <div class="mvStage" id="mvStage">
+    <svg class="mvPath" aria-hidden="true"><path id="mvArc"/></svg>
+    <div class="mvDisk" id="mvFrom"></div>
+    <div class="mvDisk" id="mvTo"></div>
+    <div class="mvFly" id="mvFly"><svg class="mvRing" viewBox="0 0 64 64" aria-hidden="true"><circle class="bg" cx="32" cy="32" r="29"/><circle class="fg" id="mvRingFg" cx="32" cy="32" r="29"/></svg><span id="mvFlyIcon"></span></div>
+  </div>
+  <h3 id="mvTitle"></h3>
+  <p id="mvText" aria-live="polite"></p>
+  <div class="path" id="mvFile"></div>
+  <dl id="mvFacts"></dl>
+  <p id="mvWarn" hidden></p>
+  <div class="actions" id="mvBtns"></div>
+</div></div>
 
 <div id="modal" hidden><div class="sheet">
   <h2 id="mTitle"></h2><p id="mText"></p><ol id="steps"></ol><div class="actions" id="mBtns"></div>
@@ -477,7 +630,7 @@ section:not([hidden]){animation:page .22s cubic-bezier(.2,.7,.3,1)}
 <script>
 const $ = id => document.getElementById(id);
 const api = () => window.pywebview.api;
-const EN = { "Яйцечист": "Yaytsechist", "Разделы": "Sections", "Оптимизация": "Optimization", "Диск": "Disk", "Место на диске": "Disk usage", "Память": "Memory", "Настройки": "Settings", "Загрузка": "Loading", "не проверено": "not scanned", "проверяю…": "scanning…", "Оптимизация для игр": "Game optimization", "Таймер Windows": "Windows timer", "План питания": "Power plan", "Работа в фоне": "Background mode", "Включить оптимизацию": "Turn on optimization", "Выключить и вернуть как было": "Turn off and restore settings", "Работает. Окно можно закрыть — программа останется в трее.": "Running. You can close the window, the app stays in the tray.", "План питания, таймер 0.5 мс, без Game DVR. Всё возвращается одной кнопкой.": "Power plan, 0.5 ms timer, no Game DVR. One button restores everything.", "включена": "on", "выключена": "off", "выключено": "off", "работает": "running", " мс": " ms", "обычно 15.6": "usually 15.6", "Очистка диска": "Disk cleanup", "Считаю…": "Counting…", "Пересчитать": "Recount", "Очистить": "Clean", "Очистить ": "Clean ", "Файлы, занятые программами, пропускаются": "Files in use are skipped", "Можно освободить ": "You can free ", "Временные файлы": "Temporary files", "старше суток": "older than a day", "Temp Windows": "Windows Temp", "Windows Update": "Windows Update", "кэш загрузок": "download cache", "Отчёты об ошибках": "Error reports", "и дампы": "and dumps", "Браузеры": "Browsers", "закройте их": "close them first", "Steam / Epic / Discord": "Steam / Epic / Discord", "веб-кэш": "web cache", "Кэш шейдеров": "Shader cache", "только если игры глючат": "only if games glitch", "Корзина": "Recycle Bin", "Кэш After Effects": "After Effects cache", "Медиакэш Adobe": "Adobe media cache", "закройте Premiere и After Effects": "close Premiere and After Effects first", "закройте Adobe": "close Adobe apps first", "навсегда": "permanent", "Очистка памяти": "Memory cleanup", "Очистить память": "Clean memory", "Загрузка оперативной памяти": "Memory load", "Что именно чистить": "What to clean", "Что чистить: {0} из {1}": "What to clean: {0} of {1}", "Занято {0} из {1}": "Used {0} of {1}", "Чистить, когда память занята больше чем": "Clean when memory use is above", "Чистить по расписанию, каждые": "Clean on a schedule, every", " мин": " min", "Порог": "Threshold", "Интервал": "Interval", " меньше": " down", " больше": " up", "Память запущенных программ": "Memory of running apps", "рабочие наборы": "working sets", "Файловый кэш системы": "System file cache", "безопасно": "safe", "Записать кэш файлов на диск": "Write file cache to disk", "Изменённые страницы": "Modified pages", "может подвисать": "may stutter", "Резервная память (standby)": "Standby memory", "Резервная память, низкий приоритет": "Standby memory, low priority", "Кэш реестра": "Registry cache", "Windows 8.1+": "Windows 8.1+", "Объединение одинаковых страниц": "Combine identical pages", "Windows 10+": "Windows 10+", "Что занимает место": "What takes up space", "Другой диск": "Another drive", "Обновить": "Update", "Обновить скан": "Rescan", "В таблицу CSV": "Export to CSV", "Выбрать папку…": "Choose a folder…", "0 файлов": "0 files", "Остановить": "Stop", "Папки": "Folders", "Файлы": "Files", "Типы": "Types", "Найти файл или папку": "Find a file or folder", "Поиск по имени": "Search by name", "Схема: размер прямоугольника — сколько места занимает файл или папка": "Map: the size of a rectangle shows how much space a file or folder takes", "Выбери файл или папку": "Select a file or folder", "Показать в папке": "Show in folder", "Последняя автоочистка: {0}, освобождено {1}": "Last automatic cleanup: {0}, freed {1}", "В корзину": "Move to Recycle Bin", "свободно {0} из {1}": "{0} free of {1}", "{0} в {1}": "{0} in {1}", "свободно {0}": "{0} free", "ещё {0} закрыто от сканера": "{0} more is closed to the scanner", "Недоступных файлов и папок: ": "Inaccessible files and folders: ", "и ещё {0} поменьше": "and {0} smaller items", "Имя": "Name", "Доля": "Share", "Размер": "Size", "Файлов": "Files", "Изменён": "Modified", "Самые большие файлы": "Largest files", "Тип": "Type", "Расширение": "Extension", "без расширения": "no extension", "Показать такие файлы": "Show these files", "Мелкие файлы: ": "Small files: ", "Видео": "Video", "Музыка": "Music", "Картинки": "Images", "Архивы и образы": "Archives and disk images", "Программы": "Programs", "Документы": "Documents", "Другое": "Other", "В корзину?": "Move to Recycle Bin?", "Удалить": "Delete", "Выбрано: {0}": "Selected: {0}", "Развернуть": "Expand", "Предыдущая версия Windows": "Previous Windows installation", "откат станет невозможен": "rollback will no longer be possible", "Остатки обновлений Windows": "Windows Update leftovers", "долго, до 15 минут": "slow, up to 15 minutes", " и ещё остатки обновлений": " plus update leftovers", "Больше не спрашивать": "Don't ask again", "Спрашивать перед удалением файлов": "Ask before deleting files", "Не получилось": "Failed", "Удалить навсегда": "Delete permanently", "Удалить навсегда?": "Delete permanently?", "Файлы не попадут в корзину, вернуть их будет нельзя.": "Files will not go to the Recycle Bin and cannot be restored.", "Удалено навсегда: ": "Permanently deleted: ", "Часть файлов занята и не удалилась": "Some files are in use and were not deleted", "Отмена": "Cancel", "Закрыть": "Close", "В корзину отправлено ": "Moved to Recycle Bin: ", "Сохранено: ": "Saved: ", "Это системная папка, её удалять нельзя": "This is a system folder and cannot be deleted", "Не получилось: файл занят или удаление отменено": "Failed: the file is in use or deletion was cancelled", "В фоне работают значок в трее и автоочистка памяти, даже когда окно закрыто.": "The tray icon and automatic memory cleanup keep working when the window is closed.", "Держать в трее и запускать вместе с Windows": "Keep in tray and start with Windows", "работает в фоне": "running in background", "фон выключен": "background off", "Язык": "Language", "Русский": "Русский", "Версия": "Version", "Проверить обновления": "Check for updates", "Позже": "Later", "Вышла версия {0}": "Version {0} is out", "Скачиваю обновление…": "Downloading update…", "Не вышло обновиться. Попробуй позже.": "Update failed. Try again later.", "Установлена последняя версия": "You have the latest version", "Не удалось проверить обновления": "Could not check for updates", "Оптимизация включена": "Optimization is on", "Готово": "Ready", "Ошибка: ": "Error: ", "Считаю мусор на диске": "Counting junk on disk", "Очищаю диск": "Cleaning disk", "Очищаю память": "Cleaning memory", "освобождено ": "freed ", "ждёт": "waiting", "Включение": "Turning on", "Выключение": "Turning off", "Настраиваю систему и чищу компьютер. Это займёт до минуты.": "Setting up the system and cleaning the PC. This takes up to a minute.", "Возвращаю все настройки, как было до включения.": "Restoring all settings to how they were.", "План питания как в AntiLag": "AntiLag power plan", "Таймеры, видеокарта, Game DVR": "Timers, GPU, Game DVR", "Работа в фоне и значок в трее": "Background mode and tray icon", "Кэш NVIDIA": "NVIDIA cache", "Прежний план питания": "Previous power plan", "Фоновый режим": "Background mode", "Включаю оптимизацию": "Turning on optimization", "Возвращаю настройки": "Restoring settings", "готово": "done", "ошибка": "error", "идёт…": "running…", "Перезагрузить?": "Restart now?", "Часть настроек (таймеры и реестр) заработает только после перезагрузки.": "Some settings (timers and registry) only apply after a restart.", "Перезагрузить": "Restart", "Перезагрузка через 5 секунд…": "Restarting in 5 seconds…", "Удаление программ": "Uninstall programs", "Найти программу": "Find a program", "Поиск программы": "Search programs", "Удалить программу": "Uninstall", "Только найти остатки": "Only find leftovers", "Программ: {0} · {1}": "Programs: {0} · {1}", "Удалить {0}?": "Uninstall {0}?", "Запущу удаление самой программы, а когда оно закончится, найду её остатки: папки, ярлыки и записи в реестре.": "The program's own uninstaller will run first. When it finishes, I will look for what it left behind: folders, shortcuts and registry entries.", "Начать удаление": "Uninstall", "Найти остатки сейчас": "Find leftovers now", "Идёт удаление. Следуй шагам в окне удалителя.": "Uninstalling. Follow the steps in the uninstaller window.", "Идёт удаление": "Uninstalling", "Не получилось запустить удаление: ": "Could not start the uninstaller: ", "Удалитель закрылся, а программа всё ещё в списке. Если удаление отменено, просто закрой окно.": "The uninstaller has closed, but the program is still listed. If you cancelled, just close this window.", "Остатки: {0}": "Leftovers: {0}", "Ищу остатки…": "Looking for leftovers…", "Остатков не нашлось.": "No leftovers found.", "Найдено: {0}. Папки и ярлыки уйдут в корзину, записи реестра перед удалением сохраню в копию.": "Found: {0}. Folders and shortcuts go to the Recycle Bin, registry entries are backed up before deletion.", "папка": "folder", "ярлык": "shortcut", "реестр": "registry", "Удалить выбранное": "Delete selected", "Удалено: {0}, освобождено {1}": "Removed: {0}, freed {1}", " · не удалилось: {0}": " · not removed: {0}", "Остатки Adobe": "Adobe leftovers", "Сортировка": "Sort", "По алфавиту": "By name", "По размеру": "By size", "Удалено: {0}": "Uninstalled: {0}", "Убираю остатки…": "Removing leftovers…", "Остатки убраны: {0}, освобождено {1}": "Leftovers removed: {0}, freed {1}", "Папки в корзине, ключи реестра сохранены в копию.": "Folders are in the Recycle Bin, registry keys are backed up.", "Показывать найденные остатки перед удалением": "Show found leftovers before deleting them","Кнопка «Удалить» в Параметрах Windows открывает Яйцечист": "The Uninstall button in Windows Settings opens Yaytsechist", "Подключаю кнопку «Удалить»": "Connecting the Uninstall button", "Возвращаю реестр как был": "Restoring the registry", "Не перемещай и не удаляй Яйцечист, пока галочка стоит: иначе кнопка «Удалить» в Windows перестанет работать. Сними галочку — всё вернётся.": "Don't move or delete Yaytsechist while this is on, or the Uninstall button in Windows will stop working. Turn it off and everything is restored.","Давно не открывал": "Unused longest", "Сверху те, что дольше всех не открывали": "Programs unused for the longest time come first", "Программа": "Program", "Издатель": "Publisher", "Запуск": "Last run", "Последний запуск: {0}": "Last run: {0}", "Windows не помнит запусков: давно не открывали или это плагин, драйвер, библиотека": "Windows has no record of runs: not opened for a long time, or it is a plugin, driver or library","Папки и ярлыки версий Adobe, которых на компьютере уже нет": "Folders and shortcuts of Adobe versions that are no longer installed", "Не нашёл программу для {0}":"No installed program found for {0}", "Пункт «Удалить через Яйцечист» в меню Проводника": "\"Uninstall with Yaytsechist\" in the Explorer menu","Б": "B", "КБ": "KB", "МБ": "MB", "ГБ": "GB", "ТБ": "TB" };
+const EN = { "Яйцечист": "Yaytsechist", "Разделы": "Sections", "Оптимизация": "Optimization", "Диск": "Disk", "Место на диске": "Disk usage", "Память": "Memory", "Настройки": "Settings", "Загрузка": "Loading", "не проверено": "not scanned", "проверяю…": "scanning…", "Оптимизация для игр": "Game optimization", "Таймер Windows": "Windows timer", "План питания": "Power plan", "Работа в фоне": "Background mode", "Включить оптимизацию": "Turn on optimization", "Выключить и вернуть как было": "Turn off and restore settings", "Работает. Окно можно закрыть — программа останется в трее.": "Running. You can close the window, the app stays in the tray.", "План питания, таймер 0.5 мс, без Game DVR. Всё возвращается одной кнопкой.": "Power plan, 0.5 ms timer, no Game DVR. One button restores everything.", "включена": "on", "выключена": "off", "выключено": "off", "работает": "running", " мс": " ms", "обычно 15.6": "usually 15.6", "Очистка диска": "Disk cleanup", "Считаю…": "Counting…", "Пересчитать": "Recount", "Очистить": "Clean", "Очистить ": "Clean ", "Файлы, занятые программами, пропускаются": "Files in use are skipped", "Можно освободить ": "You can free ", "Временные файлы": "Temporary files", "старше суток": "older than a day", "Temp Windows": "Windows Temp", "Windows Update": "Windows Update", "кэш загрузок": "download cache", "Отчёты об ошибках": "Error reports", "и дампы": "and dumps", "Браузеры": "Browsers", "закройте их": "close them first", "Steam / Epic / Discord": "Steam / Epic / Discord", "веб-кэш": "web cache", "Кэш шейдеров": "Shader cache", "только если игры глючат": "only if games glitch", "Корзина": "Recycle Bin", "Кэш After Effects": "After Effects cache", "Медиакэш Adobe": "Adobe media cache", "закройте Premiere и After Effects": "close Premiere and After Effects first", "закройте Adobe": "close Adobe apps first", "навсегда": "permanent", "Очистка памяти": "Memory cleanup", "Очистить память": "Clean memory", "Загрузка оперативной памяти": "Memory load", "Что именно чистить": "What to clean", "Что чистить: {0} из {1}": "What to clean: {0} of {1}", "Занято {0} из {1}": "Used {0} of {1}", "Чистить, когда память занята больше чем": "Clean when memory use is above", "Чистить по расписанию, каждые": "Clean on a schedule, every", " мин": " min", "Порог": "Threshold", "Интервал": "Interval", " меньше": " down", " больше": " up", "Память запущенных программ": "Memory of running apps", "рабочие наборы": "working sets", "Файловый кэш системы": "System file cache", "безопасно": "safe", "Записать кэш файлов на диск": "Write file cache to disk", "Изменённые страницы": "Modified pages", "может подвисать": "may stutter", "Резервная память (standby)": "Standby memory", "Резервная память, низкий приоритет": "Standby memory, low priority", "Кэш реестра": "Registry cache", "Windows 8.1+": "Windows 8.1+", "Объединение одинаковых страниц": "Combine identical pages", "Windows 10+": "Windows 10+", "Что занимает место": "What takes up space", "Другой диск": "Another drive", "Обновить": "Update", "Обновить скан": "Rescan", "В таблицу CSV": "Export to CSV", "Выбрать папку…": "Choose a folder…", "0 файлов": "0 files", "Остановить": "Stop", "Папки": "Folders", "Файлы": "Files", "Типы": "Types", "Найти файл или папку": "Find a file or folder", "Поиск по имени": "Search by name", "Схема: размер прямоугольника — сколько места занимает файл или папка": "Map: the size of a rectangle shows how much space a file or folder takes", "Выбери файл или папку": "Select a file or folder", "Показать в папке": "Show in folder", "Последняя автоочистка: {0}, освобождено {1}": "Last automatic cleanup: {0}, freed {1}", "В корзину": "Move to Recycle Bin", "свободно {0} из {1}": "{0} free of {1}", "{0} в {1}": "{0} in {1}", "свободно {0}": "{0} free", "ещё {0} закрыто от сканера": "{0} more is closed to the scanner", "Недоступных файлов и папок: ": "Inaccessible files and folders: ", "и ещё {0} поменьше": "and {0} smaller items", "Имя": "Name", "Доля": "Share", "Размер": "Size", "Файлов": "Files", "Изменён": "Modified", "Самые большие файлы": "Largest files", "Тип": "Type", "Расширение": "Extension", "без расширения": "no extension", "Показать такие файлы": "Show these files", "Мелкие файлы: ": "Small files: ", "Видео": "Video", "Музыка": "Music", "Картинки": "Images", "Архивы и образы": "Archives and disk images", "Программы": "Programs", "Документы": "Documents", "Другое": "Other", "В корзину?": "Move to Recycle Bin?", "Удалить": "Delete", "Выбрано: {0}": "Selected: {0}", "Развернуть": "Expand", "Предыдущая версия Windows": "Previous Windows installation", "откат станет невозможен": "rollback will no longer be possible", "Остатки обновлений Windows": "Windows Update leftovers", "долго, до 15 минут": "slow, up to 15 minutes", " и ещё остатки обновлений": " plus update leftovers", "Больше не спрашивать": "Don't ask again", "Спрашивать перед удалением файлов": "Ask before deleting files", "Не получилось": "Failed", "Удалить навсегда": "Delete permanently", "Удалить навсегда?": "Delete permanently?", "Файлы не попадут в корзину, вернуть их будет нельзя.": "Files will not go to the Recycle Bin and cannot be restored.", "Удалено навсегда: ": "Permanently deleted: ", "Часть файлов занята и не удалилась": "Some files are in use and were not deleted", "Отмена": "Cancel", "Закрыть": "Close", "В корзину отправлено ": "Moved to Recycle Bin: ", "Сохранено: ": "Saved: ", "Это системная папка, её удалять нельзя": "This is a system folder and cannot be deleted", "Не получилось: файл занят или удаление отменено": "Failed: the file is in use or deletion was cancelled", "В фоне работают значок в трее и автоочистка памяти, даже когда окно закрыто.": "The tray icon and automatic memory cleanup keep working when the window is closed.", "Держать в трее и запускать вместе с Windows": "Keep in tray and start with Windows", "работает в фоне": "running in background", "фон выключен": "background off", "Язык": "Language", "Русский": "Русский", "Версия": "Version", "Проверить обновления": "Check for updates", "Позже": "Later", "Вышла версия {0}": "Version {0} is out", "Скачиваю обновление…": "Downloading update…", "Не вышло обновиться. Попробуй позже.": "Update failed. Try again later.", "Установлена последняя версия": "You have the latest version", "Не удалось проверить обновления": "Could not check for updates", "Оптимизация включена": "Optimization is on", "Готово": "Ready", "Ошибка: ": "Error: ", "Считаю мусор на диске": "Counting junk on disk", "Очищаю диск": "Cleaning disk", "Очищаю память": "Cleaning memory", "освобождено ": "freed ", "ждёт": "waiting", "Включение": "Turning on", "Выключение": "Turning off", "Настраиваю систему и чищу компьютер. Это займёт до минуты.": "Setting up the system and cleaning the PC. This takes up to a minute.", "Возвращаю все настройки, как было до включения.": "Restoring all settings to how they were.", "План питания как в AntiLag": "AntiLag power plan", "Таймеры, видеокарта, Game DVR": "Timers, GPU, Game DVR", "Работа в фоне и значок в трее": "Background mode and tray icon", "Кэш NVIDIA": "NVIDIA cache", "Прежний план питания": "Previous power plan", "Фоновый режим": "Background mode", "Включаю оптимизацию": "Turning on optimization", "Возвращаю настройки": "Restoring settings", "готово": "done", "ошибка": "error", "идёт…": "running…", "Перезагрузить?": "Restart now?", "Часть настроек (таймеры и реестр) заработает только после перезагрузки.": "Some settings (timers and registry) only apply after a restart.", "Перезагрузить": "Restart", "Перезагрузка через 5 секунд…": "Restarting in 5 seconds…", "Удаление программ": "Uninstall programs", "Найти программу": "Find a program", "Поиск программы": "Search programs", "Удалить программу": "Uninstall", "Только найти остатки": "Only find leftovers", "Программ: {0} · {1}": "Programs: {0} · {1}", "Удалить {0}?": "Uninstall {0}?", "Запущу удаление самой программы, а когда оно закончится, найду её остатки: папки, ярлыки и записи в реестре.": "The program's own uninstaller will run first. When it finishes, I will look for what it left behind: folders, shortcuts and registry entries.", "Начать удаление": "Uninstall", "Найти остатки сейчас": "Find leftovers now", "Идёт удаление. Следуй шагам в окне удалителя.": "Uninstalling. Follow the steps in the uninstaller window.", "Идёт удаление": "Uninstalling", "Не получилось запустить удаление: ": "Could not start the uninstaller: ", "Удалитель закрылся, а программа всё ещё в списке. Если удаление отменено, просто закрой окно.": "The uninstaller has closed, but the program is still listed. If you cancelled, just close this window.", "Остатки: {0}": "Leftovers: {0}", "Ищу остатки…": "Looking for leftovers…", "Остатков не нашлось.": "No leftovers found.", "Найдено: {0}. Папки и ярлыки уйдут в корзину, записи реестра перед удалением сохраню в копию.": "Found: {0}. Folders and shortcuts go to the Recycle Bin, registry entries are backed up before deletion.", "папка": "folder", "ярлык": "shortcut", "реестр": "registry", "Удалить выбранное": "Delete selected", "Удалено: {0}, освобождено {1}": "Removed: {0}, freed {1}", " · не удалилось: {0}": " · not removed: {0}", "Остатки Adobe": "Adobe leftovers", "Сортировка": "Sort", "По алфавиту": "By name", "По размеру": "By size", "Удалено: {0}": "Uninstalled: {0}", "Убираю остатки…": "Removing leftovers…", "Остатки убраны: {0}, освобождено {1}": "Leftovers removed: {0}, freed {1}", "Папки в корзине, ключи реестра сохранены в копию.": "Folders are in the Recycle Bin, registry keys are backed up.", "Показывать найденные остатки перед удалением": "Show found leftovers before deleting them","Кнопка «Удалить» в Параметрах Windows открывает Яйцечист": "The Uninstall button in Windows Settings opens Yaytsechist", "Подключаю кнопку «Удалить»": "Connecting the Uninstall button", "Возвращаю реестр как был": "Restoring the registry", "Не перемещай и не удаляй Яйцечист, пока галочка стоит: иначе кнопка «Удалить» в Windows перестанет работать. Сними галочку — всё вернётся.": "Don't move or delete Yaytsechist while this is on, or the Uninstall button in Windows will stop working. Turn it off and everything is restored.","Давно не открывал": "Unused longest", "Сверху те, что дольше всех не открывали": "Programs unused for the longest time come first", "Программа": "Program", "Издатель": "Publisher", "Запуск": "Last run", "Последний запуск: {0}": "Last run: {0}", "Windows не помнит запусков: давно не открывали или это плагин, драйвер, библиотека": "Windows has no record of runs: not opened for a long time, or it is a plugin, driver or library","Папки и ярлыки версий Adobe, которых на компьютере уже нет": "Folders and shortcuts of Adobe versions that are no longer installed", "Не нашёл программу для {0}":"No installed program found for {0}", "Пункт «Удалить через Яйцечист» в меню Проводника": "\"Uninstall with Yaytsechist\" in the Explorer menu","Б": "B", "КБ": "KB", "МБ": "MB", "ГБ": "GB", "ТБ": "TB", "Сортировка: {0}": "Sort: {0}", "Ищу программы… {0}": "Looking for programs… {0}", "Читаю значки… {0}": "Reading icons… {0}", "Системный": "System", "{0} свободно": "{0} free", "Папка для программ на {0}": "Folder for programs on {0}", "Не найдено": "Not found", "Пусто": "Empty", "Перенесено с {0}": "Moved from {0}", "Папка уйдёт в корзину.": "The folder goes to the Recycle Bin.", "Запущено: {0}. Закрою и удалю.": "Running: {0}. I'll close it and delete.", "Закрыть и удалить": "Close and delete", "Проверяю…": "Checking…", "Вернётся в прежнюю папку.": "It goes back to its original folder.", "Ярлыки и обновления продолжат работать.": "Shortcuts and updates keep working.", "Запущено: {0}. Закрою перед переносом.": "Running: {0}. I'll close it first.", "Теперь на {0}": "Now on {0}", "Сначала удалитель программы, потом уберу остатки.": "The program's uninstaller first, then I'll remove leftovers.", "Следуй шагам удалителя.": "Follow the uninstaller's steps.", "Программа осталась. Если отменил — закрой окно.": "The program is still here. If you cancelled, close this window.", "Найдено: {0}. Папки — в корзину, реестр — с копией.": "Found: {0}. Folders go to the Recycle Bin, registry is backed up.", "Перенос программ": "Move programs", "Искать заново": "Search again", "Ищу программы на всех дисках": "Looking for programs on all drives", "Ищу программы на всех дисках… просмотрено папок: {0}": "Looking for programs on all drives… folders checked: {0}", "Нашёл {0}, читаю названия и значки…": "Found {0}, reading names and icons…", "{0}. Считаю размеры, а переносить уже можно: перетащи программу на другой диск": "{0}. Still measuring sizes, but you can already drag a program to another drive", "{0}. Перетащи программу на другой диск — или нажми на неё правой кнопкой": "{0}. Drag a program to another drive, or right-click it", "ищу…": "searching…", "Системный диск": "System drive", "Локальный диск": "Local disk", "программ нет": "no programs", "Сюда попадут программы, перенесённые на {0}. Нажми, чтобы выбрать другую папку": "Programs moved to {0} go here. Click to choose another folder", "Ничего не нашлось": "Nothing found", "Программ нет. Перетащи сюда любую с другого диска": "No programs yet. Drag one here from another drive", "Отпусти — перенесу на {0}": "Drop to move it to {0}", "Перенесено с {0}: по старому пути {1} программа открывается отсюда": "Moved from {0}: the old path {1} now opens it from here", "Вернуть на {0}, на старое место": "Move back to {0}, to its old place", "Перенести на {0}": "Move to {0}", "Программы на {0} будут переноситься в {1}": "Programs moved to {0} will go to {1}", "Вернуть «{0}» на {1}?": "Move “{0}” back to {1}?", "Перенести «{0}» на {1}?": "Move “{0}” to {1}?", "Проверяю, хватит ли места и не запущена ли программа…": "Checking free space and whether the program is running…", "Программа вернётся в свою прежнюю папку, ссылка на старом месте больше не понадобится.": "The program goes back to its original folder, so the link there is no longer needed.", "На старом месте останется ссылка на новую папку, поэтому ярлыки, реестр и обновления продолжат работать.": "A link to the new folder stays at the old location, so shortcuts, the registry and updates keep working.", "Откуда": "From", "Куда": "To", "Свободно на {0}": "Free on {0}", "{0}, после переноса {1}": "{0}, {1} after moving", "Сейчас запущено: {0}. Перед переносом Яйцечист закроет программу — несохранённое в ней пропадёт.": "Running now: {0}. Yaytsechist will close the program before moving it, so unsaved work in it will be lost.", "Закрыть и перенести": "Close and move", "Вернуть": "Move back", "Перенести": "Move", "{0} с": "{0} s", "{0} мин": "{0} min", "Возвращаю «{0}» на {1}": "Moving “{0}” back to {1}", "Переношу «{0}» на {1}": "Moving “{0}” to {1}", "Готовлю перенос…": "Preparing…", "Отменить": "Cancel", "Отменяю…": "Cancelling…", "Переношу программу": "Moving a program", "{0} из {1}": "{0} of {1}", "/с": "/s", "осталось {0}": "{0} left", "Сверяю копию с оригиналом…": "Checking the copy against the original…", "Оставляю ссылку на старом месте…": "Leaving a link at the old location…", "Убираю старую копию…": "Removing the old copy…", "Возвращаю всё как было…": "Restoring everything…", "«{0}» теперь на диске {1}": "“{0}” is now on drive {1}", "Старую копию удалить целиком не вышло: {0}": "Could not fully remove the old copy: {0}" };
 let lang = 'ru';
 // русский текст — он же ключ перевода; {0} {1} — подстановки
 function t(ru, ...args) {
@@ -504,6 +657,8 @@ function setLang(l) {
   if (mInfo) { $('tPlace').textContent = ''; mSummary(); if (!$('mResult').hidden) mRefresh(); else if (!$('mStart').hidden) mHome(); }
   else if (!$('mStart').hidden) mHome();
   if (S.update) $('updText').textContent = t('Вышла версия {0}', S.update);
+  if (mv.started) mvRender();
+  appSortPaint(); mvSortPaint();
 }
 document.querySelectorAll('#langSeg button').forEach(b => b.onclick = () => setLang(b.dataset.lang));
 
@@ -607,6 +762,7 @@ document.querySelectorAll('.cell').forEach(c => c.onclick = () => {
   document.querySelectorAll('section').forEach(v => v.hidden = v.id !== c.dataset.view);
   if (c.dataset.view == 's5' && !mInfo && $('mScan').hidden) mHome();
   if (c.dataset.view == 's2' && !sizes.length) scan();
+  if (c.dataset.view == 's7' && !mv.started) mvScan();
 });
 
 // ---------- что занимает место ----------
@@ -983,8 +1139,8 @@ function mMenu(e, path) {
 $('mList').oncontextmenu = e => { const r = e.target.closest('[data-path]'); if (r) mMenu(e, r.dataset.path); };
 $('mMap').oncontextmenu = e => { const l = mHit(e); if (l) mMenu(e, l.path); };
 document.addEventListener('contextmenu', e => { if (!e.target.closest('input')) e.preventDefault(); });  // меню браузера с «Обновить» тут ни к чему
-document.addEventListener('click', () => $('mCtx').hidden = true);
-document.addEventListener('keydown', e => { if (e.key == 'Escape') $('mCtx').hidden = true; });
+document.addEventListener('click', () => $('mCtx').hidden = $('mvCtx').hidden = true);
+document.addEventListener('keydown', e => { if (e.key == 'Escape') $('mCtx').hidden = $('mvCtx').hidden = true; });
 // как в Проводнике: Delete — в корзину, Shift+Delete — навсегда
 document.addEventListener('keydown', e => {
   if (e.key != 'Delete' || !mPicked.length || $('s5').hidden || !$('modal').hidden || e.target.closest?.('input')) return;
@@ -1161,19 +1317,68 @@ async function antilag() {
   now.focus();
 }
 
+// ---------- сортировка: кнопка ⇅, варианты — иконки с подсказкой ----------
+const SORTS = {
+  size: ['По размеру', '<svg viewBox="0 0 16 16" width="16" height="16"><g fill="currentColor"><rect x="2" y="3" width="12" height="2.2" rx="1.1"/><rect x="2" y="7" width="8.5" height="2.2" rx="1.1"/><rect x="2" y="11" width="5" height="2.2" rx="1.1"/></g></svg>'],
+  name: ['По алфавиту', '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 8.5 4 2.5l2.2 6M2.6 6.6h2.8M9 2.5h4.5L9 8.5h4.5"/><path d="M11.3 10.5v4M9.5 12.8l1.8 1.7 1.8-1.7"/></svg>'],
+  used: ['Давно не открывал', '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><path d="M8 4.6V8l2.4 1.6"/></svg>'],
+};
+const SORT_ARROWS = '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13V3M2.5 5.5 5 3l2.5 2.5M11 3v10M8.5 10.5 11 13l2.5-2.5"/></svg>';
+function sortButton(host, get, set) {
+  const b = el('button', 'sortBtn');
+  const paint = () => {
+    b.innerHTML = SORT_ARROWS + SORTS[get()][1];
+    b.title = t('Сортировка: {0}', t(SORTS[get()][0]).toLowerCase());
+    b.setAttribute('aria-label', b.title);
+  };
+  b.setAttribute('aria-haspopup', 'menu');
+  b.onclick = e => {
+    e.stopPropagation();
+    const pop = $('sortPop');
+    if (!pop.hidden && pop.owner == b) return pop.hidden = true, b.setAttribute('aria-expanded', false);
+    pop.owner = b;
+    pop.replaceChildren(...Object.entries(SORTS).map(([key, [name, icon]]) => {
+      const o = el('button');
+      o.innerHTML = icon; o.title = t(name);
+      o.setAttribute('role', 'menuitemradio'); o.setAttribute('aria-label', t(name)); o.setAttribute('aria-checked', key == get());
+      o.onclick = () => { set(key); paint(); pop.hidden = true; b.setAttribute('aria-expanded', false); };
+      return o;
+    }));
+    pop.hidden = false;
+    b.setAttribute('aria-expanded', true);
+    const r = b.getBoundingClientRect();
+    pop.style.left = Math.min(r.right - pop.offsetWidth, innerWidth - pop.offsetWidth - 8) + 'px';
+    pop.style.top = r.bottom + 6 + 'px';
+    pop.querySelector('[aria-checked=true]').focus();
+  };
+  paint();
+  host.replaceWith(b);
+  return paint;
+}
+document.addEventListener('click', e => { if (!e.target.closest('#sortPop')) { $('sortPop').hidden = true; document.querySelectorAll('.sortBtn').forEach(b => b.setAttribute('aria-expanded', false)); } });
+// «3 мес. назад»: насколько давно программу открывали
+function ago(ts) {
+  if (!ts) return '';
+  const d = (Date.now() / 1000 - ts) / 86400, f = new Intl.RelativeTimeFormat(lang, { numeric: 'auto', style: 'short' });
+  return d < 1 ? f.format(0, 'day') : d < 30 ? f.format(-Math.round(d), 'day') : d < 365 ? f.format(-Math.round(d / 30), 'month') : f.format(-Math.round(d / 365), 'year');
+}
+
 // ---------- удаление программ: свой удалитель программы, потом поиск остатков ----------
 let apps = [], appSel = null, appSort = 'name';
-document.querySelectorAll('#appSort button').forEach(b => b.onclick = () => { appSort = b.dataset.sort; appRender(); });
+const appSortPaint = sortButton($('appSortBtn'), () => appSort, v => { appSort = v; appRender(); });
 async function appLoad() {
   apps = await api().apps();
   if (!apps.some(a => a.id == appSel)) appSel = null;
   appRender();
+  if (mv.started) {  // удалили программу — убрать её и из переноса
+    const gone = await api().mv_prune();
+    if (gone.length) { mv.apps = mv.apps.filter(a => !gone.includes(a.id)); mvRender(); }
+  }
 }
 function appRender() {
   const q = $('appQuery').value.trim().toLowerCase();
   $('appSum').textContent = t('Программ: {0} · {1}', apps.length, fmt(apps.reduce((s, a) => s + a.size, 0)));
   $('tApps').textContent = apps.length;
-  document.querySelectorAll('#appSort button').forEach(b => b.setAttribute('aria-pressed', b.dataset.sort == appSort));
   const byName = (a, b) => a.name.localeCompare(b.name, 'en', { numeric: true });  // как в Windows: A–Z, потом А–Я
   // давно не открывал: сверху самые старые даты; где Windows дату не помнит (плагины, драйверы) — в конце
   const sorted = [...apps].sort(appSort == 'size' ? (a, b) => b.size - a.size : appSort == 'used' ? (a, b) => (a.used || 9e9) - (b.used || 9e9) || byName(a, b) : byName);
@@ -1199,7 +1404,7 @@ const closeBtn = () => { const b = el('button', 'act wide', t('Закрыть'))
 function appRemove() {
   const a = appCur();
   if (!a) return;
-  modal(t('Удалить {0}?', a.name), t('Запущу удаление самой программы, а когда оно закончится, найду её остатки: папки, ярлыки и записи в реестре.'), []);
+  modal(t('Удалить {0}?', a.name), t('Сначала удалитель программы, потом уберу остатки.'), []);
   const yes = el('button', 'act accent wide', t('Начать удаление')), no = el('button', 'act wide', t('Отмена'));
   no.onclick = () => $('modal').hidden = true;
   yes.onclick = () => appRun(a);
@@ -1211,7 +1416,7 @@ async function appRun(a) {
   const now = el('button', 'act wide', t('Найти остатки сейчас')), close = closeBtn();
   now.onclick = () => skip = true;  // удалитель отменили или он завис — искать всё равно
   $('mBtns').replaceChildren(now, close);
-  $('mText').textContent = t('Идёт удаление. Следуй шагам в окне удалителя.');
+  $('mText').textContent = t('Следуй шагам удалителя.');
   status(t('Идёт удаление'), true);
   const err = await api().uninstall_start(a.id);
   if (err) $('mText').textContent = t('Не получилось запустить удаление: ') + err;
@@ -1219,7 +1424,7 @@ async function appRun(a) {
   while (!skip && !$('modal').hidden) {
     const s = await api().uninstall_state(a.id);
     if (gone = s.gone) break;
-    if (!s.running && !err) $('mText').textContent = t('Удалитель закрылся, а программа всё ещё в списке. Если удаление отменено, просто закрой окно.');
+    if (!s.running && !err) $('mText').textContent = t('Программа осталась. Если отменил — закрой окно.');
     await sleep(1000);
   }
   status(t('Готово'));
@@ -1234,7 +1439,7 @@ async function leftAuto(a) {
   const items = await api().leftovers(a.id);
   const r = items.length ? await api().leftovers_delete(items.map(i => i.path)) : null;
   $('mText').textContent = !r ? t('Остатков не нашлось.') : t('Остатки убраны: {0}, освобождено {1}', r.done, fmt(r.freed)) +
-    (r.failed ? t(' · не удалилось: {0}', r.failed) : '') + '. ' + t('Папки в корзине, ключи реестра сохранены в копию.');
+    (r.failed ? t(' · не удалилось: {0}', r.failed) : '');
   $('mBtns').replaceChildren(closeBtn());
 }
 function appLeftovers() { const a = appCur(); if (a) { modal('', '', []); appShowLeft(a); } }
@@ -1248,7 +1453,7 @@ async function leftShow(title, find) {
   $('mBtns').replaceChildren(closeBtn());
   const items = await find();
   if (!items.length) return $('mText').textContent = t('Остатков не нашлось.');
-  $('mText').textContent = t('Найдено: {0}. Папки и ярлыки уйдут в корзину, записи реестра перед удалением сохраню в копию.', items.length);
+  $('mText').textContent = t('Найдено: {0}. Папки — в корзину, реестр — с копией.', items.length);
   const picked = new Set(items.map(i => i.path));  // по умолчанию отмечено всё найденное
   const KIND = { dir: t('папка'), file: t('ярлык'), reg: t('реестр') }, go = el('button', 'act accent wide', t('Удалить выбранное'));
   go.disabled = !picked.size;
@@ -1284,6 +1489,396 @@ async function appRequest() {
   const row = document.querySelector(`#appList [data-id="${CSS.escape(r.id)}"]`);
   if (row) { row.scrollIntoView({ block: 'center' }); row.focus(); }
   if (r.ask) appRemove();  // в Windows уже нажали «Удалить» — сразу спросить
+}
+
+// ---------- перенос программ: берёшь программу и бросаешь на другой диск, как фото по AirDrop ----------
+// Python копирует папку на новый диск и оставляет на старом месте ссылку (junction), поэтому программа продолжает работать
+const mv = { drives: [], apps: [], phase: '', running: false, started: false, timer: 0, sort: 'size', land: null, dirty: false, polling: false };
+let mvDrag = null, mvFlow = null;
+const progs = n => n.toLocaleString(lang) + ' ' + (lang == 'en' ? (n == 1 ? 'program' : 'programs') : plural(n, 'программа', 'программы', 'программ'));
+const mvLetter = p => (p || '').slice(0, 2).toUpperCase();
+const mvBack = (a, to) => !!a.home && mvLetter(a.home) == to;  // программа возвращается туда, откуда её переносили
+
+// диск как значок: корпус, лампочка; у системного — синий корпус и окошко Windows
+function diskSvg(system) {
+  const face = system
+    ? '<g fill="#fff" opacity=".92"><rect x="17.5" y="12" width="6" height="6" rx="1"/><rect x="24.5" y="12" width="6" height="6" rx="1"/><rect x="17.5" y="19" width="6" height="6" rx="1"/><rect x="24.5" y="19" width="6" height="6" rx="1"/></g>'
+    : '<circle cx="24" cy="18.5" r="7" fill="none" stroke="rgba(255,255,255,.6)" stroke-width="1.6"/><circle cx="24" cy="18.5" r="1.8" fill="rgba(255,255,255,.75)"/>';
+  return `<svg class="disk" viewBox="0 0 48 48" aria-hidden="true"><rect x="4" y="10" width="40" height="30" rx="9" fill="url(#gDiskSide)"/>
+    <rect x="4" y="6" width="40" height="27" rx="9" fill="url(#${system ? 'gDiskSys' : 'gDiskTop'})"/><rect x="4.5" y="6.5" width="39" height="26" rx="8.5" fill="none" stroke="rgba(255,255,255,.18)"/>
+    ${face}<rect x="10" y="35" width="15" height="2" rx="1" fill="rgba(255,255,255,.16)"/><circle cx="37" cy="36" r="1.9" fill="#4ADE80"/></svg>`;
+}
+// значок программы; если у exe значка нет — буква на цветной плашке, цвет от названия
+function mvIcon(a) {
+  const s = el('span', 'appic');
+  if (a.icon) { const i = new Image(); i.src = a.icon; i.alt = ''; i.draggable = false; s.append(i); return s; }
+  const hue = Math.abs([...a.name].reduce((h, c) => h * 31 + c.charCodeAt(0) | 0, 7)) % 360;
+  s.classList.add('letter');
+  s.style.background = `linear-gradient(145deg,hsl(${hue} 58% 60%),hsl(${(hue + 35) % 360} 52% 40%))`;
+  s.textContent = (a.name.match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase();
+  return s;
+}
+const mvMeta = a => [a.size == null ? '…' : fmt(a.size), mv.sort == 'used' ? ago(a.used) || '—' : ''].filter(Boolean).join(' · ');
+
+async function mvScan() {
+  if (mv.running || mvFlow) return;
+  Object.assign(mv, { started: true, running: true, apps: [], phase: 'find', dirs: 0, current: '' });
+  mv.drives = await api().mv_drives();
+  await api().mv_scan();
+  mvRender();
+  clearInterval(mv.timer);
+  mv.timer = setInterval(mvPoll, 350);
+}
+async function mvPoll() {
+  if (mv.polling) return;
+  mv.polling = true;
+  try {
+    const s = await api().mv_state(mv.apps.length);
+    const grew = s.apps.length > 0, was = mv.phase;
+    Object.assign(mv, { phase: s.phase, running: s.running, dirs: s.dirs, current: s.current });
+    for (const a of s.apps) { const i = mv.apps.findIndex(x => x.id == a.id); i < 0 ? mv.apps.push(a) : mv.apps[i] = a; }
+    if (s.sizes) for (const a of mv.apps) if (a.id in s.sizes && a.size !== s.sizes[a.id]) {
+      a.size = s.sizes[a.id];
+      const small = document.querySelector(`#mvBoard .tile[data-id="${CSS.escape(a.id)}"] small`);
+      if (small) small.textContent = mvMeta(a);
+    }
+    if (!s.running) {
+      clearInterval(mv.timer);
+      if (s.error) status(t('Ошибка: ') + s.error);
+      mv.drives = await api().mv_drives();
+    }
+    if (grew || !s.running || was != s.phase) mvRender(); else mvSum();
+  } finally { mv.polling = false; }
+}
+function mvSum() {
+  const n = mv.apps.length, busy = mv.phase == 'find' || mv.phase == 'details';
+  $('mvSum').hidden = !busy;  // когда всё нашлось, подпись не нужна: видно и так
+  $('mvSum').textContent = mv.phase == 'find' ? t('Ищу программы… {0}', (mv.dirs || 0).toLocaleString(lang)) : t('Читаю значки… {0}', n);
+  $('tMove').textContent = mv.running ? t('ищу…') : n;
+}
+function mvRender() {
+  if (mvDrag) { mv.dirty = true; return; }  // пока программу держат в руке, доску не перерисовываем
+  mvSum();
+  const q = $('mvQuery').value.trim().toLowerCase(), board = $('mvBoard'), keep = {};
+  board.querySelectorAll('.drvList').forEach(l => keep[l.dataset.drive] = l.scrollTop);
+  const byName = (a, b) => a.name.localeCompare(b.name, 'en', { numeric: true });
+  // пока размеры считаются, порядок по имени: иначе строки прыгали бы под мышкой
+  const order = mv.sort == 'size' && !mv.running ? (a, b) => (b.size || 0) - (a.size || 0) || byName(a, b)
+    : mv.sort == 'used' ? (a, b) => (a.used || 9e9) - (b.used || 9e9) || byName(a, b) : byName;
+  board.replaceChildren(...mv.drives.map(d => {
+    const col = el('div', 'drv' + (mv.phase == 'find' ? ' scan' : '')), mine = mv.apps.filter(a => a.drive == d.letter);
+    col.dataset.drive = d.letter;
+    const head = el('div', 'drvHead'), info = el('div', 'drvInfo'), cap = el('span', 'cap' + (d.free < d.total * .1 ? ' low' : '')), fill = el('i');
+    head.innerHTML = diskSvg(d.system);
+    fill.style.width = (100 - d.free / d.total * 100).toFixed(1) + '%'; cap.append(fill);
+    const name = el('b', '', d.letter);
+    name.append(el('span', '', d.label || (d.system ? t('Системный') : '')));
+    info.append(name, el('small', '', t('{0} свободно', fmt(d.free))), cap);
+    info.title = t('свободно {0} из {1}', fmt(d.free), fmt(d.total)) + ' · ' + progs(mine.length);
+    head.append(info);
+    const dest = el('button', 'dest');
+    dest.innerHTML = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M2.5 8h10M9 4.5 12.5 8 9 11.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    dest.append(el('span', '', d.target));
+    dest.title = t('Папка для программ на {0}', d.letter);
+    dest.onclick = () => mvPickTarget(d.letter);
+    const list = el('div', 'drvList');
+    list.dataset.drive = d.letter;
+    const shown = mine.filter(a => !q || (a.name + ' ' + a.publisher + ' ' + a.path).toLowerCase().includes(q)).sort(order);
+    if (shown.length) list.append(...shown.map(mvTile));
+    else if (mv.running) for (let i = 0; i < 6; i++) list.append(mvSkel());
+    else list.append(el('p', 'empty', q ? t('Не найдено') : t('Пусто')));
+    const drop = el('div', 'drop');
+    drop.innerHTML = `<span class="rings"><i></i><i></i><i></i>${diskSvg(d.system)}</span>`;
+    drop.append(el('b', '', t('Перенести на {0}', d.letter)), el('small', '', d.target));
+    col.append(head, dest, list, drop);
+    return col;
+  }));
+  board.querySelectorAll('.drvList').forEach(l => l.scrollTop = keep[l.dataset.drive] || 0);
+  if (mv.land) {
+    const tile = board.querySelector(`.tile[data-id="${CSS.escape(mv.land)}"]`);
+    if (tile) { tile.scrollIntoView({ block: 'nearest' }); tile.classList.add('land'); }
+    mv.land = null;
+  }
+}
+function mvSkel() {
+  const r = el('div', 'tile skel'), txt = el('span', 'tt');
+  txt.append(el('b'), el('small'));
+  r.append(el('span', 'appic'), txt);
+  return r;
+}
+function mvTile(a) {
+  const r = el('div', 'tile'), txt = el('span', 'tt');
+  r.dataset.id = a.id; r.tabIndex = 0;
+  r.title = [a.publisher, a.path, a.used ? t('Последний запуск: {0}', new Date(a.used * 1000).toLocaleDateString(lang)) : ''].filter(Boolean).join('\n');
+  txt.append(el('b', '', a.name), el('small', '', mvMeta(a)));
+  r.append(mvIcon(a), txt);
+  if (a.home) { const b = el('span', 'badge', '↩ ' + mvLetter(a.home)); b.title = t('Перенесено с {0}', mvLetter(a.home)); r.append(b); }
+  r.onpointerdown = e => mvDown(e, a, r);
+  r.oncontextmenu = e => { e.preventDefault(); e.stopPropagation(); mvMenu(e.clientX, e.clientY, a); };
+  r.onkeydown = e => {
+    if (!['Enter', ' ', 'ContextMenu'].includes(e.key)) return;
+    e.preventDefault();
+    const b = r.getBoundingClientRect();
+    mvMenu(b.left + 48, b.bottom - 4, a);
+  };
+  return r;
+}
+$('mvQuery').oninput = mvRender;
+const mvSortPaint = sortButton($('mvSortBtn'), () => mv.sort, v => { mv.sort = v; mvRender(); });
+
+// меню по правой кнопке и с клавиатуры: то же, что перетаскивание
+function mvMenu(x, y, a) {
+  const m = $('mvCtx');
+  const go = mv.drives.filter(d => d.letter != a.drive).map(d => {
+    const b = el('button', '', mvBack(a, d.letter) ? t('Вернуть на {0}, на старое место', d.letter) : t('Перенести на {0}', d.letter));
+    b.setAttribute('role', 'menuitem');
+    b.onclick = () => { m.hidden = true; mvAsk(a, d.letter); };
+    return b;
+  });
+  const show = el('button', '', t('Показать в папке'));
+  show.setAttribute('role', 'menuitem');
+  show.onclick = () => { m.hidden = true; api().tree_reveal(a.path); };
+  const del = el('button', 'danger', t('Удалить программу'));
+  del.setAttribute('role', 'menuitem');
+  del.onclick = () => { m.hidden = true; mvUninstall(a); };
+  m.replaceChildren(...go, show, el('hr'), del);
+  m.hidden = false;
+  m.style.left = Math.min(x, innerWidth - m.offsetWidth - 8) + 'px';
+  m.style.top = Math.min(y, innerHeight - m.offsetHeight - 8) + 'px';
+  m.querySelector('button').focus();
+}
+
+// перетаскивание: зажал и повёл — программа приподнимается и едет за мышкой, диски-цели подсвечиваются
+function mvDown(e, a, tile) {
+  if (e.button != 0 || mvFlow || mv.phase == 'find' || mv.phase == 'details') return;
+  const r = tile.getBoundingClientRect();
+  mvDrag = { a, tile, x0: e.clientX, y0: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top, rect: r, live: false, over: null };
+}
+function mvLift(d) {
+  d.live = true;
+  const g = $('mvGhost');
+  g.replaceChildren(d.tile.cloneNode(true));
+  g.style.width = d.rect.width + 'px';
+  g.className = '';
+  g.style.translate = `${d.rect.left}px ${d.rect.top}px`;
+  g.hidden = false;
+  requestAnimationFrame(() => g.classList.add('up'));
+  d.tile.classList.add('lifted');
+  $('mvBoard').classList.add('dragging');
+  document.querySelectorAll('#mvBoard .drv').forEach(c => c.classList.add(c.dataset.drive == d.a.drive ? 'src' : 'can'));
+  document.body.classList.add('grabbing');
+  $('mvCtx').hidden = true;
+}
+window.addEventListener('pointermove', e => {
+  const d = mvDrag;
+  if (!d) return;
+  if (!d.live) { if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 5) return; mvLift(d); }
+  $('mvGhost').style.translate = `${e.clientX - d.dx}px ${e.clientY - d.dy}px`;
+  const col = document.elementFromPoint(e.clientX, e.clientY)?.closest('#mvBoard .drv');
+  const over = col && col.dataset.drive != d.a.drive ? col : null;
+  if (over != d.over) { d.over?.classList.remove('over'); over?.classList.add('over'); d.over = over; }
+  const b = $('mvBoard').getBoundingClientRect();  // дисков много — доска сама едет к краю
+  if (e.clientX > b.right - 48) $('mvBoard').scrollLeft += 14;
+  else if (e.clientX < b.left + 48) $('mvBoard').scrollLeft -= 14;
+});
+const mvRelease = drop => () => {
+  const d = mvDrag;
+  mvDrag = null;
+  if (!d || !d.live) return;
+  const g = $('mvGhost'), over = drop ? d.over : null;
+  $('mvBoard').classList.remove('dragging');
+  document.body.classList.remove('grabbing');
+  document.querySelectorAll('#mvBoard .drv').forEach(c => c.classList.remove('src', 'can', 'over'));
+  if (over) {  // программа «ныряет» в диск, и открывается окно переноса
+    const b = over.getBoundingClientRect();
+    g.classList.add('drop');
+    g.style.translate = `${b.left + b.width / 2 - d.rect.width / 2}px ${b.top + 40}px`;
+    mvAsk(d.a, over.dataset.drive);
+  } else {  // не донёс — пружиной обратно на место
+    g.classList.remove('up');
+    g.classList.add('back');
+    g.style.translate = `${d.rect.left}px ${d.rect.top}px`;
+  }
+  setTimeout(() => {
+    g.hidden = true;
+    d.tile.classList.remove('lifted');
+    if (mv.dirty) { mv.dirty = false; mvRender(); }
+  }, over ? 400 : 480);
+};
+window.addEventListener('pointerup', mvRelease(true));
+window.addEventListener('pointercancel', mvRelease(false));
+window.addEventListener('blur', mvRelease(false));
+
+// удаление прямо из переноса: у установленной — её удалитель и поиск остатков, как в «Удалении программ»;
+// у портативной (без записи в реестре) — папка в корзину
+async function mvUninstall(a) {
+  if (a.reg) {
+    if (!apps.some(x => x.id == a.reg)) await appLoad();
+    if (apps.some(x => x.id == a.reg)) { appSel = a.reg; appRender(); return appRemove(); }
+  }
+  modal(t('Удалить {0}?', a.name), t('Папка уйдёт в корзину.'), []);
+  const yes = el('button', 'act accent wide', t('Удалить')), no = el('button', 'act wide', t('Отмена'));
+  let kill = false;
+  no.onclick = () => $('modal').hidden = true;
+  yes.onclick = async () => {
+    yes.disabled = no.disabled = true;
+    const r = await api().mv_delete(a.id, kill);
+    yes.disabled = no.disabled = false;
+    if (r.busy) { kill = true; $('mText').textContent = t('Запущено: {0}. Закрою и удалю.', r.busy.join(', ')); yes.textContent = t('Закрыть и удалить'); return; }
+    if (r.error) { $('mText').textContent = r.error; no.textContent = t('Закрыть'); yes.remove(); return; }
+    $('modal').hidden = true;
+    mv.apps = mv.apps.filter(x => x.id != a.id);
+    mvRender();
+    status(t('В корзину отправлено ') + fmt(r.freed));
+  };
+  $('mBtns').replaceChildren(yes, no);
+  no.focus();
+}
+
+async function mvPickTarget(letter) {
+  const r = await api().mv_target(letter);
+  if (!r) return;
+  if (r.error) return status(r.error);
+  mv.drives = await api().mv_drives();
+  mvRender();
+  status(t('Программы на {0} будут переноситься в {1}', letter, r.target));
+}
+
+// окно переноса: слева диск-источник, справа диск-цель, программа летит между ними по дуге, вокруг неё кольцо прогресса
+function mvSheet(a, from, to) {
+  const card = $('mvCard');
+  card.className = 'mvCard';
+  $('mvSheet').hidden = false;
+  const disk = (d, ok) => `<span class="rings"><i></i><i></i><i></i></span>${diskSvg(d.system)}${ok ? '<span class="mvOk"><svg viewBox="0 0 16 16" width="13" height="13"><path d="M3.5 8.5 6.5 11.5 12.5 5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>' : ''}<b>${d.letter}</b>`;
+  $('mvFrom').innerHTML = disk(from, false);
+  $('mvTo').innerHTML = disk(to, true);
+  $('mvFlyIcon').replaceChildren(mvIcon(a));
+  $('mvFacts').replaceChildren(); $('mvFile').textContent = ''; $('mvWarn').hidden = true;
+  const W = $('mvStage').clientWidth, x0 = 56, x1 = W - 56, y = 95, top = -12;
+  $('mvFrom').style.left = x0 + 'px'; $('mvTo').style.left = x1 + 'px';
+  $('mvArc').setAttribute('d', `M${x0} ${y} Q${W / 2} ${top} ${x1} ${y}`);
+  mvFlow = { arc: [x0, y, W / 2, top, x1, y], t: .5, tt: .5, s: .6, ts: 1, o: 0, to: 1, ring: 0, ringT: 0, raf: 0, busy: false };
+  mvLoop();
+}
+// плавность: на экране всё догоняет настоящие значения, поэтому редкие отчёты о прогрессе не дёргают картинку
+function mvLoop() {
+  const f = mvFlow;
+  if (!f) return;
+  f.t += (f.tt - f.t) * .1; f.s += (f.ts - f.s) * .16; f.o += (f.to - f.o) * .16; f.ring += (f.ringT - f.ring) * .1;
+  const [x0, y0, cx, cy, x1, y1] = f.arc, u = 1 - f.t;
+  const x = u * u * x0 + 2 * u * f.t * cx + f.t * f.t * x1, y = u * u * y0 + 2 * u * f.t * cy + f.t * f.t * y1;
+  $('mvFly').style.transform = `translate(${x}px,${y}px) scale(${f.s})`;
+  $('mvFly').style.opacity = f.o;
+  $('mvRingFg').style.strokeDashoffset = 182.2 * (1 - f.ring);
+  f.raf = requestAnimationFrame(mvLoop);
+}
+function mvClose() {
+  if (!mvFlow || mvFlow.busy) return;
+  clearTimeout(mvFlow.auto);
+  cancelAnimationFrame(mvFlow.raf);
+  mvFlow = null;
+  $('mvSheet').hidden = true;
+  mvRender();
+}
+const mvCloseBtn = text => { const b = el('button', 'act wide', text); b.onclick = mvClose; return b; };
+$('mvSheet').onclick = e => { if (e.target.id == 'mvSheet') mvClose(); };
+document.addEventListener('keydown', e => { if (e.key == 'Escape' && !$('mvSheet').hidden) mvClose(); });
+function mvFacts(rows) {
+  $('mvFacts').replaceChildren(...rows.flatMap(([k, v]) => { const dd = el('dd', '', v); dd.title = v; return [el('dt', '', k), dd]; }));
+}
+
+async function mvAsk(a, to) {
+  if (mvFlow) return;
+  const from = mv.drives.find(d => d.letter == a.drive), dest = mv.drives.find(d => d.letter == to);
+  if (!from || !dest) return;
+  mvSheet(a, from, dest);
+  const back = mvBack(a, to);
+  $('mvTitle').textContent = back ? t('Вернуть «{0}» на {1}?', a.name, to) : t('Перенести «{0}» на {1}?', a.name, to);
+  $('mvText').textContent = t('Проверяю…');
+  $('mvBtns').replaceChildren(mvCloseBtn(t('Отмена')));
+  const p = await api().mv_check(a.id, to);
+  if (!mvFlow) return;
+  if (p.error) return mvFail(p.error, false);
+  $('mvText').textContent = p.back ? t('Вернётся в прежнюю папку.') : t('Ярлыки и обновления продолжат работать.');
+  mvFacts([[t('Откуда'), p.src], [t('Куда'), p.dest], [t('Размер'), fmt(p.size)]]);
+  if (p.busy.length) {
+    $('mvWarn').textContent = t('Запущено: {0}. Закрою перед переносом.', p.busy.join(', '));
+    $('mvWarn').hidden = false;
+  }
+  const go = el('button', 'act accent wide', p.busy.length ? t('Закрыть и перенести') : back ? t('Вернуть') : t('Перенести'));
+  go.onclick = () => mvGo(a, to, p.busy.length > 0);
+  $('mvBtns').replaceChildren(go, mvCloseBtn(t('Отмена')));
+  go.focus();
+}
+
+const mvDur = s => s < 60 ? t('{0} с', Math.max(1, Math.round(s))) : t('{0} мин', Math.round(s / 60));
+async function mvGo(a, to, kill) {
+  const f = mvFlow, card = $('mvCard');
+  f.busy = true;
+  card.classList.add('sending');
+  $('mvWarn').hidden = true; $('mvFacts').replaceChildren();
+  $('mvTitle').textContent = mvBack(a, to) ? t('Возвращаю «{0}» на {1}', a.name, to) : t('Переношу «{0}» на {1}', a.name, to);
+  $('mvText').textContent = t('Готовлю перенос…');
+  const stop = el('button', 'act wide', t('Отменить'));
+  stop.onclick = () => { stop.disabled = true; stop.textContent = t('Отменяю…'); api().mv_cancel(); };
+  $('mvBtns').replaceChildren(stop);
+  f.tt = .12;
+  status(t('Переношу программу'), true);
+  const err = await api().mv_go(a.id, to, kill);
+  if (err) return mvFail(err, true);
+  const samples = [];
+  for (;;) {
+    await sleep(220);
+    const p = await api().mv_progress(), k = p.total ? Math.min(1, p.copied / p.total) : 0, now = performance.now();
+    samples.push([now, p.copied]);
+    while (samples.length > 2 && samples[0][0] < now - 3000) samples.shift();
+    const speed = samples.length > 1 ? (p.copied - samples[0][1]) / ((now - samples[0][0]) / 1000) : 0;
+    if (p.phase == 'copy' || p.phase == 'verify' || p.phase == 'link' || p.phase == 'clean') { f.tt = .12 + .76 * k; f.ringT = k; }
+    if (p.phase == 'copy') {
+      $('mvText').textContent = `${fmt(p.copied)} / ${fmt(p.total)}` + (speed > 1e5 ? ' · ' + mvDur((p.total - p.copied) / speed) : '');
+    } else {
+      $('mvFile').textContent = '';
+      $('mvText').textContent = { prepare: t('Готовлю перенос…'), verify: t('Сверяю копию с оригиналом…'), link: t('Оставляю ссылку на старом месте…'),
+        clean: t('Убираю старую копию…'), rollback: t('Возвращаю всё как было…') }[p.phase] || '';
+    }
+    if (p.phase == 'done') return mvDone(a, to, p.result);
+    if (p.phase == 'error' || p.phase == 'cancelled') return mvFail(p.error, true);
+  }
+}
+async function mvDone(a, to, r) {
+  const f = mvFlow, card = $('mvCard');
+  f.busy = false;
+  f.ringT = 1; f.tt = 1; f.ts = .35; f.to = 0;  // программа «ныряет» в диск
+  setTimeout(() => card.classList.add('done'), 420);
+  card.classList.remove('sending');
+  $('mvTitle').textContent = t('Готово');
+  $('mvText').textContent = t('Теперь на {0}', to) + (r.left ? '. ' + t('Старую копию удалить целиком не вышло: {0}', r.left) : '');
+  $('mvFile').textContent = '';
+  const i = mv.apps.indexOf(a), moved = { ...a, ...r.item };
+  if (i >= 0) mv.apps[i] = moved;
+  mv.land = moved.id;
+  status(t('Готово'));
+  const ok = el('button', 'act accent wide', t('Готово'));
+  ok.onclick = mvClose;
+  $('mvBtns').replaceChildren(ok);
+  ok.focus();
+  mv.drives = await api().mv_drives();
+  f.auto = setTimeout(() => mvFlow === f && mvClose(), 2600);
+}
+async function mvFail(text, after) {
+  const f = mvFlow, card = $('mvCard');
+  if (!f) return;
+  f.busy = false;
+  f.tt = .5; f.ts = 1; f.to = 1; f.ringT = 0;
+  card.classList.remove('sending', 'shake');
+  void card.offsetWidth;  // перезапуск анимации
+  card.classList.add('shake');
+  $('mvTitle').textContent = t('Не получилось');
+  $('mvText').textContent = text;
+  $('mvFile').textContent = '';
+  $('mvBtns').replaceChildren(mvCloseBtn(t('Закрыть')));
+  status(t('Готово'));
+  if (after) mv.drives = await api().mv_drives();
 }
 
 window.addEventListener('pywebviewready', async () => {

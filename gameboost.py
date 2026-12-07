@@ -7,9 +7,12 @@
     python gameboost.py --update    — обновиться с GitHub без окна
     python gameboost.py --agent     — фоновый агент (таймер 0.5 мс + автоочистка RAM), запускается планировщиком
     python gameboost.py --uninstall ПУТЬ — открыть «Удаление программ» с программой этого ярлыка или exe (меню Проводника)
+
+Перенос программ на другой диск — как FolderMove и Steam Mover: копия на новом диске, на старом месте junction.
 """
-import codecs, csv, ctypes, fnmatch, glob, hashlib, heapq, json, os, re, shutil, stat, subprocess, sys, tempfile, threading, time, urllib.request, winreg
+import _winapi, base64, codecs, csv, ctypes, fnmatch, glob, hashlib, heapq, io, json, os, re, shutil, stat, subprocess, sys, tempfile, threading, time, urllib.request, winreg
 from array import array
+from difflib import SequenceMatcher
 from ctypes import byref, sizeof, wintypes
 from pathlib import Path
 
@@ -1144,6 +1147,8 @@ def leftovers(a, roots=None, soft=SOFT, adobe_roots=None):
     found = {}
     if (home := app_home(a)) and os.path.isdir(home) and ok(home):
         found[os.path.normcase(home)] = home
+        if _is_link(home) and os.path.isdir(real := mv_readlink(home)) and ok(real):  # перенесена Яйцечистом на другой диск
+            found[os.path.normcase(real)] = real
     for root in roots:
         try:
             kids = list(os.scandir(root))
@@ -1223,6 +1228,8 @@ def adobe_folders(roots=None):
 
 
 def sized(p):
+    if _is_link(p):
+        return {"kind": "dir", "path": p, "size": 0}  # ссылка: размер посчитан у папки, куда она ведёт
     return {"kind": "dir" if os.path.isdir(p) else "file", "path": p, "size": dir_size(p) if os.path.isdir(p) else os.path.getsize(p)}
 
 
@@ -1243,6 +1250,8 @@ def remove_leftover(item, roots):
         return not key_exists(p)
     if protected(p):
         return False
+    if _is_link(p) and os.path.isdir(p):
+        os.rmdir(p)  # junction: убрать только ссылку, а не то, на что она ведёт
     gone = not os.path.lexists(p) or recycle(p)
     parent = os.path.dirname(p)
     if gone and os.path.normcase(parent) not in {os.path.normcase(r) for r in roots} and not protected(parent):
@@ -1293,6 +1302,686 @@ def sync_menu(on):
                     pass
 
 
+# ---------- перенос программ на другой диск (как FolderMove, Steam Mover, Application Mover) ----------
+# Папка программы копируется на другой диск, а на старом месте остаётся junction — ссылка на новую папку.
+# Ярлыки, реестр, службы и обновления ходят по старому пути и попадают на новый диск: переустанавливать ничего не нужно.
+# Обратно — та же операция: ссылка убирается, файлы возвращаются на старое место.
+
+MOVED = STATE.with_name("moved.json")  # {старый путь: где программа лежит теперь}
+MOVE_JOURNAL = STATE.with_name("move.json")  # перенос, который оборвался (выключили свет): при следующем поиске откатится
+ICONS = STATE.with_name("icons")
+MOVING = ".yaytsechist-moving"  # так на время переноса переименована исходная папка
+# в корне диска: системное и служебное
+MV_ROOT_SKIP = {"windows", "programdata", "recovery", "perflogs", "boot", "efi", "config.msi", "msocache", "windows.old",
+                "onedrivetemp", "intel", "amd", "nvidia", "drivers", "xboxgames", "windowsapps", "documents and settings"}
+# где угодно: не программы или то, что переносить нельзя (компоненты Windows, магазин, кэши разработчика)
+MV_SKIP = {"node_modules", "__pycache__", "site-packages", "venv", "windowsapps", "modifiablewindowsapps", "common files",
+           "windows defender", "windows defender advanced threat protection", "windows mail", "windows media player",
+           "windows multimedia platform", "windows nt", "windows photo viewer", "windows portable devices", "windows security",
+           "windows sidebar", "windowspowershell", "internet explorer", "microsoft update health tools", "reference assemblies",
+           "msbuild", "uninstall information", "installshield installation information", "package cache", "temp", "tmp",
+           "microsoft.net", "dotnet", "system volume information", "windows kits", "microsoft sdks", "microsoft",
+           # не установленные программы: загрузки, установщики, кэши обновлений и сборок
+           "downloads", "загрузки", "installers", "installer", "update", "updates", "pending", "obj", "go-build", "adobetemp",
+           "vscache"}
+MV_PROFILE_SKIP = {"default", "default user", "all users", "public", "defaultapppool"}
+MV_APPDATA_SKIP = {"microsoft", "temp", "packages", "crashdumps", "d3dscache", "connecteddevicesplatform", "comms", "virtualstore",
+                   "publishers", "history", "nvidia", "nvidia corporation", "amd", "intel", "squirreltemp", "pip", "npm-cache"}
+# exe лежит во вложенной папке — программа это папка выше: Game\Binaries\Win64, Java\jdk\bin, Discord\app-1.0.9
+MV_UP = {"bin", "bin64", "bin32", "x64", "x86", "x86_64", "amd64", "win64", "win32", "binaries", "binary", "app", "application",
+         "program", "current", "release", "64bit", "32bit", "win", "support files"}
+MV_UP_VERSION = re.compile(r"app-[\w.-]+|v?\d+(?:\.\d+)+")
+# папки-хранилища: сами программой не бывают, даже если в них лежит exe
+MV_HOLDERS = {"program files", "program files (x86)", "programs", "games", "apps", "soft", "software", "steamlibrary", "common", "portable"}
+MV_NOT_MAIN = re.compile(r"(?i)^(?:vc_?redist|vcredist|dxsetup|dotnet|createdump|squirrel|crashpad|repair|bugreport|errorreport|7z|7za)")
+MV_GENERIC = re.compile(r"(?i)^(?:electron|chromium|nw\.js|application|app|launcher|bootstrapper|setup|.*operating system.*|\W*)$")
+MV_CORP = re.compile(r"^(?:adobe|microsoft|nvidia|google|mozilla|autodesk|corel|maxon|logitech|logi|topaz|izotope|amd|intel|asus|msi)")
+MVS = MVJ = None  # последний поиск программ и последний перенос
+
+
+class MoveCancelled(Exception):
+    pass
+
+
+k32e = ctypes.WinDLL("kernel32", use_last_error=True)  # свой экземпляр: argtypes ниже не задевают остальной код
+k32e.OpenProcess.restype = wintypes.HANDLE
+k32e.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+k32e.QueryFullProcessImageNameW.argtypes = (wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD))
+k32e.K32EnumProcesses.argtypes = (ctypes.POINTER(wintypes.DWORD), wintypes.DWORD, ctypes.POINTER(wintypes.DWORD))
+k32e.TerminateProcess.argtypes = (wintypes.HANDLE, wintypes.UINT)
+k32e.CloseHandle.argtypes = (wintypes.HANDLE,)
+k32e.GetVolumeInformationW.argtypes = (wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD, ctypes.c_void_p, ctypes.c_void_p,
+                                       ctypes.c_void_p, wintypes.LPWSTR, wintypes.DWORD)
+k32e.GetFileAttributesW.restype = wintypes.DWORD
+k32e.GetFileAttributesW.argtypes = (wintypes.LPCWSTR,)
+k32e.SetFileAttributesW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD)
+COPY_PROGRESS = ctypes.WINFUNCTYPE(wintypes.DWORD, ctypes.c_longlong, ctypes.c_longlong, ctypes.c_longlong, ctypes.c_longlong,
+                                   wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE, wintypes.HANDLE, ctypes.c_void_p)
+k32e.CopyFileExW.argtypes = (wintypes.LPCWSTR, wintypes.LPCWSTR, COPY_PROGRESS, ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD)
+
+
+def lp(p):
+    """Путь с \\\\?\\: у программ бывают файлы глубже 260 символов, обычный путь на них ломается."""
+    return p if p.startswith("\\\\?\\") else "\\\\?\\" + os.path.abspath(p)
+
+
+def nc(p):
+    return os.path.normcase(os.path.abspath(p.removeprefix("\\\\?\\")))
+
+
+def hsize(n):
+    s = human(n)
+    return s if lang_of(load()) == "ru" else s.replace("ГБ", "GB").replace("МБ", "MB").replace("КБ", "KB").replace("Б", "B")
+
+
+def vol_info(root):
+    name, fs = ctypes.create_unicode_buffer(261), ctypes.create_unicode_buffer(261)
+    return (name.value, fs.value) if k32e.GetVolumeInformationW(root, name, 261, None, None, None, fs, 261) else ("", "")
+
+
+def mv_drives():
+    """Несъёмные диски и папка на каждом, куда переносить программы."""
+    st, out, mask = load(), [], k32.GetLogicalDrives()
+    for i in range(26):
+        root = f"{chr(65 + i)}:\\"
+        if not mask >> i & 1 or k32.GetDriveTypeW(root) != 3:  # DRIVE_FIXED: флешку могут вынуть, и программа пропадёт
+            continue
+        try:
+            u = shutil.disk_usage(root)
+        except OSError:
+            continue
+        letter, (label, fs) = root[:2], vol_info(root)
+        system = letter.upper() == SYSTEM_DRIVE[:2].upper()
+        saved = st["move_dirs"].get(letter, "")
+        target = saved if saved[:2].upper() == letter else os.environ.get("ProgramFiles", root + "Program Files") if system else root + "Program Files"
+        out.append({"root": root, "letter": letter, "label": label, "fs": fs, "total": u.total, "free": u.free, "system": system, "target": target})
+    return out
+
+
+def mv_readlink(p):
+    t = os.readlink(p)
+    for pre in ("\\\\?\\", "\\??\\"):
+        t = t.removeprefix(pre)
+    return t
+
+
+def mv_allowed(parts):
+    """Заходить ли в папку. parts — путь от корня диска в нижнем регистре."""
+    n = parts[-1]
+    if n in MV_SKIP or n.endswith((MOVING, "-updater")) or n.startswith(("$", ".")):
+        return False
+    if len(parts) == 1:
+        return n not in MV_ROOT_SKIP
+    if parts[0] == "users":  # в профиле программы живут только в AppData\Local и AppData\Roaming
+        if len(parts) == 2:
+            return n not in MV_PROFILE_SKIP
+        if len(parts) == 3:
+            return n == "appdata"
+        if len(parts) == 4:
+            return n in ("local", "roaming")
+        if len(parts) == 5:
+            return n not in MV_APPDATA_SKIP
+    return True
+
+
+def mv_counts(parts):
+    """Может ли эта папка быть программой: не корень, не сам профиль, не хранилище вроде Program Files или Games."""
+    return bool(parts) and parts[-1] not in MV_HOLDERS and not (parts[0] == "users" and len(parts) < 5)
+
+
+def mv_lift(path, parts):
+    while (len(parts) > 1 and (parts[-1] in MV_UP or MV_UP_VERSION.fullmatch(parts[-1])) and parts[-2] not in MV_HOLDERS
+           and not (parts[0] == "users" and len(parts) <= 5)):
+        path, parts = os.path.dirname(path), parts[:-1]
+    return path, parts
+
+
+def mv_main(name):
+    return name.lower().endswith(".exe") and not NOT_MAIN.match(name) and not MV_NOT_MAIN.match(name)
+
+
+def mv_find(root, job=None, depth=7):
+    """Ищет программы: папку, где лежит основной exe (не удалитель и не установщик). Внутрь найденной программы не заходит.
+    Возвращает {путь: [путь, exe]} и {куда ведёт junction: где он лежит} — так видно программы, перенесённые раньше."""
+    found, links, stack = {}, {}, [(root, ())]
+    while stack and not (job and (job.cancel or job.dirs > 600_000)):
+        path, parts = stack.pop()
+        if job:
+            job.dirs += 1
+            job.current = path
+        try:
+            with os.scandir(path) as it:
+                entries = list(it)
+        except OSError:
+            continue
+        if any(e.name == ".git" for e in entries):
+            continue  # исходники в репозитории, а не установленная программа
+        if mv_counts(parts):
+            exes = []
+            for e in entries:
+                try:
+                    if mv_main(e.name) and e.is_file(follow_symlinks=False):
+                        exes.append(e.path)
+                except OSError:
+                    pass
+            if exes:
+                home, _ = mv_lift(path, parts)
+                found.setdefault(os.path.normcase(home), [home, []])[1].extend(exes)
+                continue
+        if len(parts) >= depth:
+            continue
+        for e in entries:
+            try:
+                sub = parts + (e.name.lower(),)
+                if not mv_allowed(sub):
+                    continue
+                if e.is_junction():
+                    links[nc(mv_readlink(e.path))] = e.path
+                elif e.is_dir(follow_symlinks=False) and not e.is_symlink() and e.stat(follow_symlinks=False).st_file_attributes & 6 != 6:
+                    stack.append((e.path, sub))  # скрытые системные ($Recycle.Bin и подобное) пропускаем
+            except OSError:
+                pass
+    return found, links
+
+
+def mv_path_ok(p):
+    parts = p[3:].lower().split(os.sep)
+    return os.path.isdir(p) and not _is_link(p) and all(mv_allowed(tuple(parts[:i + 1])) for i in range(len(parts)))
+
+
+def mv_exes(p):
+    try:
+        return [e.path for e in os.scandir(p) if mv_main(e.name) and e.is_file()]
+    except OSError:
+        return []
+
+
+def mv_main_exe(path, exes):
+    """Основной exe: имя совпадает с папкой, он лежит повыше и он покрупнее."""
+    corp = lambda n: MV_CORP.sub("", norm(n)) or norm(n)  # «Adobe» есть у всех exe Adobe: сравниваем то, что после
+    key = corp(os.path.basename(path))
+
+    def score(p):
+        stem = corp(Path(p).stem)
+        try:
+            size = os.path.getsize(p)
+        except OSError:
+            size = 0
+        common = SequenceMatcher(None, stem, key).find_longest_match().size  # AfterFX и «Adobe After Effects»: общее «after»
+        return stem == key, common if common >= 3 else 0, -p.count(os.sep), size
+
+    return max(exes, key=score, default="")
+
+
+ver_dll = ctypes.WinDLL("version")
+ver_dll.GetFileVersionInfoSizeW.argtypes = (wintypes.LPCWSTR, ctypes.c_void_p)
+ver_dll.GetFileVersionInfoW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p)
+ver_dll.VerQueryValueW.argtypes = (ctypes.c_void_p, wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(wintypes.UINT))
+
+
+def exe_info(path):
+    """Название программы и издатель из свойств exe (вкладка «Подробно» в Проводнике)."""
+    n = ver_dll.GetFileVersionInfoSizeW(path, None)
+    buf = ctypes.create_string_buffer(n) if n else None
+    if not n or not ver_dll.GetFileVersionInfoW(path, 0, n, buf):
+        return {}
+    p, size, langs, out = ctypes.c_void_p(), wintypes.UINT(), [], {}
+    if ver_dll.VerQueryValueW(buf, r"\VarFileInfo\Translation", byref(p), byref(size)) and size.value >= 4:
+        raw = ctypes.string_at(p, size.value)
+        langs = [f"{int.from_bytes(raw[i:i + 2], 'little'):04x}{int.from_bytes(raw[i + 2:i + 4], 'little'):04x}" for i in range(0, len(raw) - 3, 4)]
+    for key in ("ProductName", "FileDescription", "CompanyName"):
+        for code in langs + ["040904b0", "040904e4", "041904b0"]:
+            if ver_dll.VerQueryValueW(buf, rf"\StringFileInfo\{code}\{key}", byref(p), byref(size)) and size.value > 1:
+                if value := ctypes.wstring_at(p, size.value).split("\0")[0].strip():
+                    out[key] = value
+                    break
+    return out
+
+
+def mv_used(path, home, exes, a, runs):
+    """Когда программу запускали в последний раз (как «Давно не открывал» в удалении программ), 0 — Windows не помнит."""
+    paths, lnks, pf = runs
+    roots = [nc(p) + os.sep for p in (path, home) if p]
+    times = [t for p, t in paths.items() if any(p.startswith(r) for r in roots)]
+    times += [pf[n] for n in (os.path.basename(e).lower()[:29] for e in exes) if n in pf]
+    names = app_names(a)[0] if a else {norm(os.path.basename(path))}
+    times += [lnks[n] for n in names if n in lnks]
+    return int(max(times, default=0))
+
+
+def mv_like(name, path):
+    """Похоже ли название на имя папки: «Boris FX Sapphire» и «Sapphire 2025 Adobe» — да, «TeamProjectsLocalHub» и «After Effects» — нет."""
+    b, n = (MV_CORP.sub("", norm(x)) or norm(x) for x in (os.path.basename(path), VERSION_NOISE.sub(" ", name)))
+    return len(b) >= 3 and len(n) >= 3 and (b in n or n in b or SequenceMatcher(None, b, n).find_longest_match().size >= 5)
+
+
+def mv_name(info, path):
+    for key in ("ProductName", "FileDescription"):
+        if (v := info.get(key, "")) and not MV_GENERIC.match(v):
+            return v
+    return os.path.basename(path)
+
+
+class BmiHeader(ctypes.Structure):
+    _fields_ = [("biSize", wintypes.DWORD), ("biWidth", wintypes.LONG), ("biHeight", wintypes.LONG), ("biPlanes", wintypes.WORD),
+                ("biBitCount", wintypes.WORD), ("biCompression", wintypes.DWORD), ("biSizeImage", wintypes.DWORD),
+                ("biXPelsPerMeter", wintypes.LONG), ("biYPelsPerMeter", wintypes.LONG), ("biClrUsed", wintypes.DWORD),
+                ("biClrImportant", wintypes.DWORD)]
+
+
+u32i, gdi = ctypes.WinDLL("user32"), ctypes.WinDLL("gdi32")
+u32i.PrivateExtractIconsW.argtypes = (wintypes.LPCWSTR, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.POINTER(wintypes.HICON),
+                                      ctypes.c_void_p, wintypes.UINT, wintypes.UINT)
+u32i.DrawIconEx.argtypes = (wintypes.HDC, ctypes.c_int, ctypes.c_int, wintypes.HICON, ctypes.c_int, ctypes.c_int, wintypes.UINT,
+                            wintypes.HANDLE, wintypes.UINT)
+u32i.DestroyIcon.argtypes = (wintypes.HICON,)
+gdi.CreateCompatibleDC.restype = wintypes.HDC
+gdi.CreateCompatibleDC.argtypes = (wintypes.HDC,)
+gdi.CreateDIBSection.restype = wintypes.HANDLE
+gdi.CreateDIBSection.argtypes = (wintypes.HDC, ctypes.c_void_p, wintypes.UINT, ctypes.POINTER(ctypes.c_void_p), wintypes.HANDLE, wintypes.DWORD)
+gdi.SelectObject.restype = wintypes.HANDLE
+gdi.SelectObject.argtypes = (wintypes.HDC, wintypes.HANDLE)
+gdi.DeleteObject.argtypes = (wintypes.HANDLE,)
+gdi.DeleteDC.argtypes = (wintypes.HDC,)
+
+
+def icon_png(path, size=64):
+    """Значок exe в PNG с прозрачностью. Рисуем дважды — на чёрном и на белом: по разнице видно прозрачность любого значка,
+    и старого без альфа-канала, и нового."""
+    h = wintypes.HICON()
+    got = u32i.PrivateExtractIconsW(path, 0, size, size, byref(h), None, 1, 0)
+    if not got or got == 0xFFFFFFFF or not h:
+        return b""
+    dc = gdi.CreateCompatibleDC(None)
+    bmi, bits = BmiHeader(sizeof(BmiHeader), size, -size, 1, 32), ctypes.c_void_p()  # минус — строки сверху вниз
+    dib = gdi.CreateDIBSection(dc, byref(bmi), 0, byref(bits), None, 0)
+    try:
+        old, planes = gdi.SelectObject(dc, dib), []
+        for fill in (0, 255):
+            ctypes.memset(bits, fill, size * size * 4)
+            u32i.DrawIconEx(dc, 0, 0, h, size, size, 0, None, 3)  # DI_NORMAL
+            gdi.GdiFlush()
+            planes.append(ctypes.string_at(bits, size * size * 4))
+        gdi.SelectObject(dc, old)
+    finally:
+        gdi.DeleteObject(dib)
+        gdi.DeleteDC(dc)
+        u32i.DestroyIcon(h)
+    black, white = planes
+    out = bytearray(size * size * 4)
+    for i in range(0, len(out), 4):
+        a = 255 - min(255, max(0, white[i + 1] - black[i + 1]))
+        if a:  # на чёрном фоне цвет уже умножен на прозрачность — делим обратно
+            out[i], out[i + 1], out[i + 2], out[i + 3] = (min(255, black[i + 2] * 255 // a), min(255, black[i + 1] * 255 // a),
+                                                          min(255, black[i] * 255 // a), a)
+    if not any(out[3::4]):
+        return b""
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.frombytes("RGBA", (size, size), bytes(out)).save(buf, "PNG", optimize=True)
+    return buf.getvalue()
+
+
+def icon_data(path):
+    """data:-ссылка на значок для интерфейса; готовые значки лежат в кэше, пока exe не поменялся."""
+    if not path or not os.path.isfile(path):
+        return ""
+    s = os.stat(path)
+    cached = ICONS / (hashlib.sha1(f"{os.path.normcase(path)}|{s.st_mtime_ns}|{s.st_size}".encode()).hexdigest() + ".png")
+    try:
+        png = cached.read_bytes()
+    except OSError:
+        try:
+            png = icon_png(path)
+        except Exception:
+            png = b""
+        try:
+            ICONS.mkdir(parents=True, exist_ok=True)
+            cached.write_bytes(png)  # и пустой: не будем каждый раз мучить exe без значка
+        except OSError:
+            pass
+    return "data:image/png;base64," + base64.b64encode(png).decode() if png else ""
+
+
+def mv_measure(p):
+    """(байт, файлов) без заходов в junction и симлинки: так же их потом и копируем."""
+    size = count = 0
+    stack = [lp(p)]
+    while stack:
+        try:
+            it = os.scandir(stack.pop())
+        except OSError:
+            continue
+        with it:
+            for e in it:
+                try:
+                    if e.is_junction() or e.is_symlink():
+                        continue
+                    if e.is_dir(follow_symlinks=False):
+                        stack.append(e.path)
+                    else:
+                        size += e.stat(follow_symlinks=False).st_size
+                        count += 1
+                except OSError:
+                    pass
+    return size, count
+
+
+def mv_records():
+    try:
+        return json.loads(MOVED.read_text("utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def mv_record(link, dest):
+    m = {k: v for k, v in mv_records().items() if nc(k) != nc(link)}
+    if nc(link) != nc(dest):
+        m[link] = dest
+    MOVED.parent.mkdir(parents=True, exist_ok=True)
+    MOVED.write_text(json.dumps(m, ensure_ascii=False, indent=1), "utf-8")
+
+
+def mv_moved():
+    """Переносы Яйцечиста, у которых ссылка на месте и ведёт куда надо. Остальные записи забываем."""
+    m = {link: dest for link, dest in mv_records().items()
+         if _is_link(link) and os.path.isdir(dest) and nc(mv_readlink(link)) == nc(dest)}
+    if m != mv_records():
+        MOVED.write_text(json.dumps(m, ensure_ascii=False, indent=1), "utf-8")
+    return m
+
+
+class MvScan:
+    def __init__(self):
+        self.running, self.cancel, self.phase, self.dirs, self.current, self.error, self.apps = True, False, "find", 0, "", "", {}
+
+
+def mv_scan_run(s):
+    """Все несъёмные диски: сначала папки с программами, потом названия и значки, потом размеры."""
+    try:
+        mv_recover()
+        homes, drives, runs = {}, mv_drives(), launches()
+        for a in installed():  # у одной папки бывает несколько записей (After Effects и его TeamProjectsLocalHub): берём похожую по имени
+            if (h := app_home(a)) and os.path.isdir(h):
+                old, base = homes.get(nc(h)), norm(os.path.basename(h))
+                if not old or base in norm(a["name"]) and base not in norm(old["name"]):
+                    homes[nc(h)] = a
+        found, links = {}, {}
+        for d in drives:
+            f, l = mv_find(d["root"], s)
+            found.update(f)
+            links.update(l)
+        moved = mv_moved()
+        links.update({nc(dest): link for link, dest in moved.items()})
+        mine = {nc(l) for l in moved}
+        letters = {d["letter"].upper() for d in drives}
+        for key, a in homes.items():  # программы из реестра, до которых обход не дошёл
+            if key not in found and mv_path_ok(h := app_home(a)):
+                found[key] = [h, mv_exes(h)]
+        for key, link in links.items():
+            if key not in found and nc(link) in mine and os.path.isdir(dest := moved[next(k for k in moved if nc(k) == nc(link))]):
+                found[key] = [dest, mv_exes(dest)]
+        own = nc(os.path.dirname(sys.executable if FROZEN else os.path.abspath(__file__)))
+        kept = []
+        for key in sorted(found, key=len):  # вложенное — часть программы выше
+            if found[key][0][:2].upper() in letters and not any(key.startswith(k + os.sep) for k in kept) \
+                    and not (own == key or own.startswith(key + os.sep)):
+                kept.append(key)
+        s.phase = "details"
+        for key in kept:
+            path, exes = found[key]
+            home = links.get(key, "")
+            if home and home[:2].upper() == path[:2].upper() and nc(home) not in mine:
+                home = ""  # чужая ссылка в пределах диска — не наш перенос
+            a = homes.get(key) or (homes.get(nc(home)) if home else None)
+            exe = mv_main_exe(path, exes)
+            info = exe_info(exe) if exe else {}
+            icon = a["icon"] if a and a["icon"].lower().endswith((".exe", ".ico")) and os.path.isfile(a["icon"]) else exe
+            if a and info and not mv_like(a["name"], path):
+                a = None  # запись реестра о соседе по папке (у After Effects — TeamProjectsLocalHub): имя берём из самого exe
+            s.apps[path] = {"id": path, "path": path, "name": a["name"] if a else mv_name(info, path),
+                            "publisher": (a["publisher"] if a else "") or info.get("CompanyName", ""), "version": a["version"] if a else "",
+                            "drive": path[:2].upper(), "home": home, "size": None, "icon": icon_data(icon),
+                            "reg": a["id"] if a else "", "used": mv_used(path, home, exes, a, runs)}
+        s.phase = "sizes"
+        for item in list(s.apps.values()):
+            item["size"] = mv_measure(item["path"])[0]
+        s.phase = "done"
+    except Exception as e:
+        s.error, s.phase = str(e), "done"
+    finally:
+        s.running = False
+
+
+def mv_public(a):
+    return {k: a.get(k) for k in ("id", "name", "publisher", "version", "path", "drive", "home", "size", "icon", "reg", "used")}
+
+
+def mv_busy(paths):
+    """Запущенные из этих папок процессы: [(pid, путь к exe)]."""
+    roots = {nc(p) + os.sep for p in paths if p}
+    arr, got, out = (wintypes.DWORD * 8192)(), wintypes.DWORD(), []
+    k32e.K32EnumProcesses(arr, sizeof(arr), byref(got))
+    for pid in arr[:got.value // 4]:
+        h = k32e.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            continue
+        try:
+            buf, n = ctypes.create_unicode_buffer(32768), wintypes.DWORD(32768)
+            if k32e.QueryFullProcessImageNameW(h, 0, buf, byref(n)) and any(nc(buf.value).startswith(r) for r in roots):
+                out.append((pid, buf.value))
+        finally:
+            k32e.CloseHandle(h)
+    return out
+
+
+def mv_kill(paths):
+    for pid, _ in mv_busy(paths):
+        if h := k32e.OpenProcess(1, False, pid):  # PROCESS_TERMINATE
+            k32e.TerminateProcess(h, 1)
+            k32e.CloseHandle(h)
+
+
+def mv_free_name(path):
+    if not os.path.lexists(path):
+        return path
+    i = 2
+    while os.path.lexists(f"{path} ({i})"):
+        i += 1
+    return f"{path} ({i})"
+
+
+def mv_plan(a, letter):
+    """Что и куда переносить, и можно ли. src — где файлы сейчас, link — путь, по которому программу знает Windows."""
+    letter = letter.upper()[:2]
+    if not a:
+        return {"error": tr("Программа не найдена, обнови список", "Program not found, refresh the list")}
+    d = next((x for x in mv_drives() if x["letter"] == letter), None)
+    src, home = a["path"], a["home"]
+    link = home or src
+    if not d:
+        return {"error": tr(f"Диск {letter} не найден", f"Drive {letter} not found")}
+    if src[:2].upper() == letter:
+        return {"error": tr(f"Программа уже на диске {letter}", f"The program is already on {letter}")}
+    if not os.path.isdir(src) or _is_link(src):
+        return {"error": tr("Папки программы уже нет, обнови список", "The program folder is gone, refresh the list")}
+    back = bool(home) and home[:2].upper() == letter
+    if back:
+        dest = home
+        if os.path.lexists(home) and not _is_link(home):
+            return {"error": tr(f"На старом месте уже есть папка: {home}", f"There is already a folder at the old location: {home}")}
+    else:
+        if nc(d["target"]) == nc(W) or nc(d["target"]).startswith(nc(W) + os.sep):
+            return {"error": tr("В папку Windows переносить нельзя", "You can't move programs into the Windows folder")}
+        dest = mv_free_name(os.path.join(d["target"], os.path.basename(link)))
+        fs = vol_info(link[:3])[1].upper()
+        if fs not in ("NTFS", "REFS"):
+            return {"error": tr(f"На диске {link[:2]} ({fs or '?'}) нельзя оставить ссылку на новую папку, нужен NTFS",
+                                f"Drive {link[:2]} ({fs or '?'}) can't hold a link to the new folder, NTFS is required")}
+    if nc(dest).startswith(nc(src) + os.sep) or nc(src).startswith(nc(dest) + os.sep):
+        return {"error": tr("Папка назначения внутри папки программы", "The destination is inside the program folder")}
+    if a["size"] is None:
+        a["size"] = mv_measure(src)[0]
+    if a["size"] + 256 * 2 ** 20 > d["free"]:
+        return {"error": tr(f"На диске {letter} не хватает места: нужно {hsize(a['size'])}, свободно {hsize(d['free'])}",
+                            f"Not enough space on {letter}: {hsize(a['size'])} needed, {hsize(d['free'])} free")}
+    busy = sorted({os.path.basename(p) for _, p in mv_busy([src, link])}, key=str.casefold)
+    return {"ok": True, "src": src, "link": link, "dest": dest, "back": back, "size": a["size"], "free": d["free"], "busy": busy,
+            "to": letter, "from": src[:2].upper()}
+
+
+class MvJob:
+    def __init__(self, item, plan):
+        self.item, self.plan, self.phase, self.total, self.copied, self.base = item, plan, "prepare", 0, 0, 0
+        self.file, self.error, self.cancel, self.result = "", "", False, None
+
+
+def mv_copy(job, src, dst):
+    """Копия со всеми атрибутами и датами (CopyFileEx, как Проводник), прогресс — по байтам. Ссылки внутри копируются ссылками."""
+    def progress(total, done, *_):
+        job.copied = job.base + done
+        return 1 if job.cancel else 0  # PROGRESS_CANCEL / PROGRESS_CONTINUE
+
+    cb = COPY_PROGRESS(progress)
+    os.mkdir(lp(dst))
+    dirs, stack = [(src, dst)], [(src, dst)]
+    while stack:
+        s, d = stack.pop()
+        with os.scandir(lp(s)) as it:
+            entries = list(it)
+        for e in entries:
+            if job.cancel:
+                raise MoveCancelled
+            sp, dp = os.path.join(s, e.name), os.path.join(d, e.name)
+            if e.is_junction():
+                _winapi.CreateJunction(mv_readlink(e.path), dp)
+            elif e.is_symlink():
+                os.symlink(os.readlink(e.path), dp, target_is_directory=e.is_dir())
+            elif e.is_dir(follow_symlinks=False):
+                os.mkdir(lp(dp))
+                stack.append((sp, dp))
+                dirs.append((sp, dp))
+            else:
+                job.file = sp
+                if not k32e.CopyFileExW(lp(sp), lp(dp), cb, None, None, 0):
+                    err = ctypes.get_last_error()
+                    if job.cancel or err == 1235:  # ERROR_REQUEST_ABORTED
+                        raise MoveCancelled
+                    raise ctypes.WinError(err, f"{ctypes.FormatError(err).strip()}: {sp}")
+                job.base += e.stat(follow_symlinks=False).st_size
+                job.copied = job.base
+    for s, d in reversed(dirs):  # папкам — их скрытость и даты, когда внутри уже всё записано
+        attrs = k32e.GetFileAttributesW(lp(s))
+        if attrs != 0xFFFFFFFF and attrs & 7:
+            k32e.SetFileAttributesW(lp(d), attrs & 7)
+        try:
+            st = os.stat(lp(s))
+            os.utime(lp(d), ns=(st.st_atime_ns, st.st_mtime_ns))
+        except OSError:
+            pass
+
+
+def mv_rollback(j):
+    """Вернуть как было: недокопированное удалить, исходную папку назвать обратно, ссылку — как была."""
+    src, tmp, link, dest = j["src"], j["tmp"], j["link"], j["dest"]
+    if not os.path.isdir(lp(tmp)):
+        return
+    if os.path.lexists(lp(dest)) and not _is_link(dest):
+        wipe(lp(dest))
+    if _is_link(link):
+        os.rmdir(link)  # rmdir у junction убирает только саму ссылку
+    os.rename(lp(tmp), lp(src))
+    if nc(link) != nc(src) and not os.path.lexists(link):
+        _winapi.CreateJunction(src, link)
+
+
+def mv_recover():
+    try:
+        j = json.loads(MOVE_JOURNAL.read_text("utf-8"))
+    except (OSError, ValueError):
+        return
+    try:
+        if j.get("stage") == "clean":
+            wipe(lp(j["tmp"]))
+        else:
+            mv_rollback(j)
+    except OSError:
+        pass
+    MOVE_JOURNAL.unlink(missing_ok=True)
+
+
+def mv_run(job, record=True):
+    """1) исходную папку переименовать — если её держит хоть одна программа, Windows не даст, и мы ничего не тронем;
+    2) скопировать на новое место и сверить; 3) на старом месте junction; 4) старую копию удалить.
+    Любая ошибка или отмена до шага 4 возвращает всё как было. record=False — без журнала и списка переносов (самопроверка)."""
+    p = job.plan
+    src, link, dest = p["src"], p["link"], p["dest"]
+    j = {"src": src, "tmp": mv_free_name(src + MOVING), "link": link, "dest": dest, "stage": "copy"}
+
+    def journal():
+        if record:
+            MOVE_JOURNAL.parent.mkdir(parents=True, exist_ok=True)
+            MOVE_JOURNAL.write_text(json.dumps(j, ensure_ascii=False), "utf-8")
+
+    try:
+        before = mv_measure(src)
+        job.total = before[0]
+        os.rename(lp(src), lp(j["tmp"]))
+    except OSError as e:
+        job.error = tr("Папку держит другая программа или служба. Закрой её и попробуй ещё раз",
+                       "Another program or service is using the folder. Close it and try again") if isinstance(e, PermissionError) else str(e)
+        job.phase = "error"
+        return
+    journal()
+    try:
+        if _is_link(link) and nc(link) == nc(dest):
+            os.rmdir(link)  # возвращаемся на старое место: ссылка там больше не нужна
+        os.makedirs(lp(os.path.dirname(dest)), exist_ok=True)
+        job.phase = "copy"
+        mv_copy(job, j["tmp"], dest)
+        job.phase = "verify"
+        if mv_measure(dest) != before:
+            raise OSError(tr("копия не совпала с оригиналом", "the copy does not match the original"))
+        if nc(dest) != nc(link):
+            job.phase = "link"
+            if _is_link(link):
+                os.rmdir(link)
+            _winapi.CreateJunction(dest, link)
+    except Exception as e:
+        cancelled = isinstance(e, MoveCancelled)
+        job.phase = "rollback"
+        try:
+            mv_rollback(j)
+            undo = ""
+        except OSError as e2:
+            undo = tr(f" Вернуть сам не смог ({e2}), исходные файлы лежат в {j['tmp']}", f" Could not undo ({e2}), the original files are in {j['tmp']}")
+        if record and not undo:
+            MOVE_JOURNAL.unlink(missing_ok=True)
+        job.error = (tr("Перенос отменён, всё осталось как было", "Moving cancelled, nothing has changed") if cancelled
+                     else tr(f"Не получилось: {e}. Всё вернул как было", f"Failed: {e}. Everything was restored")) + undo
+        job.phase = "cancelled" if cancelled else "error"
+        return
+    if record:
+        mv_record(link, dest)
+        j["stage"] = "clean"
+        journal()
+    job.phase = "clean"
+    left = not wipe(lp(j["tmp"]))
+    if record:
+        MOVE_JOURNAL.unlink(missing_ok=True)
+    job.result = {"dest": dest, "home": "" if nc(dest) == nc(link) else link, "left": j["tmp"] if left else ""}
+    job.phase = "done"
+
+
+def mv_job(job):
+    mv_run(job)
+    if job.phase == "done" and MVS:
+        a = MVS.apps.pop(job.item["id"], job.item)
+        new = {**a, "id": job.result["dest"], "path": job.result["dest"], "drive": job.result["dest"][:2].upper(), "home": job.result["home"]}
+        MVS.apps[new["id"]] = new
+        job.result["item"] = mv_public(new)
+
+
 # ---------- состояние и окно ----------
 
 OLD_ORDER = [c[0] for c in CATEGORIES[:8]] + ["Кэш After Effects"]
@@ -1304,7 +1993,8 @@ def migrate_cats(cats):
 
 
 DEFAULTS = {"applied": None, "cats": {c[0]: c[3] for c in CATEGORIES}, "ram_mask": RAM_DEFAULT,
-            "auto_on": False, "auto_pct": 90, "int_on": False, "int_min": 30, "tray_on": False, "lang": "", "ask_delete": True, "menu_on": True, "hook_on": False, "ask_left": False}
+            "auto_on": False, "auto_pct": 90, "int_on": False, "int_min": 30, "tray_on": False, "lang": "", "ask_delete": True, "menu_on": True, "hook_on": False, "ask_left": False,
+            "move_dirs": {}}
 
 
 def load(fallback=None):
@@ -1327,7 +2017,7 @@ def save(data):
 
 # ---------- обновление и язык ----------
 
-VERSION = "1.3.3"
+VERSION = "1.4.0"
 REPO, ASSET = "fggtf24-cyber/yaytsechist", "Yaytsechist.exe"
 TITLES = {"ru": "Яйцечист", "en": "Yaytsechist"}
 
@@ -1658,6 +2348,107 @@ class Api:
         return {"done": done, "failed": len(paths) - done, "freed": freed}
 
 
+    # ---------- перенос программ ----------
+
+    def mv_drives(self):
+        return mv_drives()
+
+    def mv_scan(self):
+        global MVS
+        if not (MVS and MVS.running):
+            MVS = MvScan()
+            threading.Thread(target=mv_scan_run, args=(MVS,), daemon=True).start()
+
+    def mv_state(self, have=0):
+        """Ход поиска. Программы со значками приходят по мере готовности: have — сколько их уже у интерфейса.
+        Размеры — все посчитанные на сейчас."""
+        s = MVS
+        out = {"running": s.running, "phase": s.phase, "dirs": s.dirs, "current": s.current, "error": s.error}
+        apps = list(s.apps.values())
+        out["apps"] = [mv_public(a) for a in apps[have:]]
+        if s.phase in ("sizes", "done"):
+            out["sizes"] = {a["id"]: a["size"] for a in apps if a["size"] is not None}
+        return out
+
+    def mv_target(self, letter):
+        """Выбрать папку, куда переносить программы на этом диске."""
+        import webview
+        letter = letter.upper()[:2]
+        r = webview.windows[0].create_file_dialog(webview.FileDialog.FOLDER, directory=letter + "\\")
+        if not r:
+            return None
+        path = os.path.normpath(r if isinstance(r, str) else r[0])
+        if path[:2].upper() != letter:
+            return {"error": tr(f"Эта папка не на диске {letter}", f"This folder is not on drive {letter}")}
+        if nc(path) == nc(W) or nc(path).startswith(nc(W) + os.sep):
+            return {"error": tr("В папку Windows переносить нельзя", "You can't move programs into the Windows folder")}
+        with SAVE_LOCK:
+            st = load()
+            st["move_dirs"] = {**st["move_dirs"], letter: path}
+            save(st)
+        return {"target": path}
+
+    def mv_check(self, app_id, letter):
+        return mv_plan(MVS and MVS.apps.get(app_id), letter)
+
+    def mv_go(self, app_id, letter, kill=False):
+        """Запустить перенос. Вернёт текст ошибки или None."""
+        global MVJ
+        if MVJ and MVJ.phase not in ("done", "error", "cancelled"):
+            return tr("Уже идёт перенос", "Another move is in progress")
+        a = MVS and MVS.apps.get(app_id)
+        plan = mv_plan(a, letter)
+        if plan.get("error"):
+            return plan["error"]
+        if plan["busy"]:
+            if not kill:
+                return tr("Программа запущена", "The program is running")
+            mv_kill([plan["src"], plan["link"]])
+            time.sleep(1)
+            if mv_busy([plan["src"], plan["link"]]):
+                return tr("Не получилось закрыть программу", "Could not close the program")
+        MVJ = MvJob(a, plan)
+        threading.Thread(target=mv_job, args=(MVJ,), daemon=True).start()
+
+    def mv_progress(self):
+        j = MVJ
+        return {"phase": j.phase, "total": j.total, "copied": j.copied, "file": j.file, "error": j.error, "result": j.result}
+
+    def mv_delete(self, app_id, kill=False):
+        """Программа без удалителя (портативная): папку — в корзину, ссылку на старом месте — убрать."""
+        a = MVS and MVS.apps.get(app_id)
+        if not a or not os.path.isdir(a["path"]):
+            return {"error": tr("Папки программы уже нет", "The program folder is gone")}
+        if protected(a["path"]):
+            return {"error": tr("Это системная папка, её удалять нельзя", "This is a system folder and cannot be deleted")}
+        paths = [a["path"], a["home"]]
+        if mv_busy(paths):
+            if not kill:
+                return {"busy": sorted({os.path.basename(p) for _, p in mv_busy(paths)}, key=str.casefold)}
+            mv_kill(paths)
+            time.sleep(1)
+        if not recycle(a["path"]):
+            return {"error": tr("Часть файлов занята и не удалилась", "Some files are in use and were not deleted")}
+        if a["home"] and _is_link(a["home"]):
+            os.rmdir(a["home"])
+        mv_moved()  # забыть перенос, ссылки больше нет
+        MVS.apps.pop(app_id, None)
+        return {"ok": True, "freed": a["size"] or 0}
+
+    def mv_prune(self):
+        """После удаления программы: убрать из списка тех, чьих папок больше нет."""
+        if not MVS:
+            return []
+        gone = [i for i, a in list(MVS.apps.items()) if not os.path.isdir(a["path"])]
+        for i in gone:
+            MVS.apps.pop(i, None)
+        return gone
+
+    def mv_cancel(self):
+        if MVJ:
+            MVJ.cancel = True
+
+
 def gui(check=False):
     """check=True — открыть окно, убедиться, что интерфейс получил данные от Python, и выйти (код 0/1)."""
     import webview
@@ -1707,6 +2498,60 @@ def gui(check=False):
 
 
 # ---------- самопроверка ----------
+
+def mv_selftest():
+    """Перенос программ: поиск, перенос туда и обратно, занятая папка и отмена ничего не портят."""
+    with tempfile.TemporaryDirectory() as root:  # временная папка играет роль корня диска
+        for d in (r"Program Files\Foo\bin", r"Games\Bar\Binaries\Win64", r"Data\photos", r"node_modules\x", r"Program Files\Baz",
+                  r"Games\Solo", r"Users\me\AppData\Local\Discord\app-1.0.9", r"Users\me\Documents\Tool"):
+            os.makedirs(os.path.join(root, d))
+        for f in (r"Program Files\Foo\bin\foo.exe", r"Games\Bar\Binaries\Win64\bar.exe", r"Games\Bar\unins000.exe", r"node_modules\x\y.exe",
+                  r"Program Files\Baz\setup.exe", r"Games\loose.exe", r"Games\Solo\solo.exe", r"Users\me\AppData\Local\Discord\Update.exe",
+                  r"Users\me\AppData\Local\Discord\app-1.0.9\Discord.exe", r"Users\me\Documents\Tool\tool.exe"):
+            Path(root, f).write_bytes(b"MZ")
+        found, _ = mv_find(root)
+        want = {r"Program Files\Foo", r"Games\Bar", r"Games\Solo", r"Users\me\AppData\Local\Discord"}
+        assert {v[0] for v in found.values()} == {os.path.join(root, p) for p in want}, found
+        assert mv_main_exe(os.path.join(root, "Foo"), [os.path.join(root, "a", "zzz.exe"), os.path.join(root, "foo.exe")]).endswith("foo.exe")
+    with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+        src, dest = os.path.join(a, "App"), os.path.join(b, "Program Files", "App")
+        os.makedirs(os.path.join(src, "sub"))
+        Path(src, "app.exe").write_bytes(b"x" * 1000)
+        Path(src, "sub", "data.bin").write_bytes(b"y" * 500)
+        k32e.SetFileAttributesW(os.path.join(src, "sub"), 2)  # скрытая папка останется скрытой
+        job = MvJob({}, {"src": src, "link": src, "dest": dest})
+        mv_run(job, record=False)
+        assert job.phase == "done" and job.copied == 1500, job.error
+        assert _is_link(src) and Path(src, "sub", "data.bin").read_bytes() == b"y" * 500, "по старому пути программа не открывается"
+        assert os.path.isfile(os.path.join(dest, "app.exe")) and not glob.glob(glob.escape(src) + MOVING + "*"), "старая копия осталась"
+        assert k32e.GetFileAttributesW(os.path.join(dest, "sub")) & 2, "потерялась скрытость папки"
+        job = MvJob({}, {"src": dest, "link": src, "dest": src})  # обратно на старое место
+        mv_run(job, record=False)
+        assert job.phase == "done" and not _is_link(src) and os.path.isfile(os.path.join(src, "app.exe")) and not os.path.exists(dest), job.error
+        with open(os.path.join(src, "sub", "data.bin")):  # программа запущена и держит файл
+            job = MvJob({}, {"src": src, "link": src, "dest": dest})
+            mv_run(job, record=False)
+        assert job.phase == "error" and not _is_link(src) and not os.path.exists(dest), "занятую папку начали переносить"
+        job = MvJob({}, {"src": src, "link": src, "dest": dest})
+        job.cancel = True
+        mv_run(job, record=False)
+        assert job.phase == "cancelled" and os.path.isfile(os.path.join(src, "sub", "data.bin")) and not _is_link(src) and not os.path.exists(dest)
+        assert not mv_busy([src]) and mv_busy([os.path.dirname(sys.executable)]), "не видно запущенных процессов"
+    with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:  # остатки перенесённой программы
+        real, link = os.path.join(b, "App"), os.path.join(a, "App")
+        os.makedirs(real)
+        Path(real, "keep.txt").write_text("x")
+        _winapi.CreateJunction(real, link)
+        assert sized(link)["size"] == 0
+        assert remove_leftover({"kind": "dir", "path": link, "size": 0}, [a])
+        assert not os.path.lexists(link) and os.path.exists(os.path.join(real, "keep.txt")), "удаление ссылки задело папку на другом диске"
+        runs = ({nc(os.path.join(real, "app.exe")): 50.0}, {}, {"app.exe": 70.0})
+        assert mv_used(real, "", [os.path.join(real, "app.exe")], None, runs) == 70
+    assert icon_png(sys.executable).startswith(b"\x89PNG"), "значок exe не достался"
+    assert exe_info(os.path.join(W, "explorer.exe")).get("CompanyName"), "не прочитались свойства exe"
+    assert mv_allowed(("program files",)) and not mv_allowed(("windows",)) and not mv_allowed(("users", "me", "documents"))
+
+
 
 def selftest():
     with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as outside:
@@ -1881,6 +2726,7 @@ def selftest():
         assert {i["path"] for i in adobe_leftovers([root])} == {os.path.join(root, p) for p in (r"After Effects\25.6", "Adobe Photoshop 2025")}
         assert {i["path"] for i in leftovers(ae, roots=[], soft=[], adobe_roots=[root])} == {os.path.join(root, r"After Effects\26.0")}
         APPS.clear()
+    mv_selftest()
     assert human(1536) == "2 КБ" and human(5 * 1024 ** 3) == "5.0 ГБ"
     bcd = "identifier              {current}\nuseplatformtick         Yes\ndisabledynamictick      Да\nnx  OptIn\n"
     assert parse_bcd(bcd) == {"useplatformtick": "yes", "disabledynamictick": "yes"}, parse_bcd(bcd)
