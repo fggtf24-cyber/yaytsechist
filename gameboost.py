@@ -10,7 +10,7 @@
 
 Перенос программ на другой диск — как FolderMove и Steam Mover: копия на новом диске, на старом месте junction.
 """
-import _winapi, base64, codecs, csv, ctypes, fnmatch, glob, hashlib, heapq, io, json, os, re, shutil, stat, subprocess, sys, tempfile, threading, time, urllib.request, winreg
+import _winapi, base64, codecs, csv, ctypes, fnmatch, glob, hashlib, heapq, io, json, os, re, shutil, stat, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request, winreg
 from array import array
 from difflib import SequenceMatcher
 from ctypes import byref, sizeof, wintypes
@@ -385,9 +385,23 @@ def flush_volumes():
                 k32.CloseHandle(h)
 
 
+# ход долгой работы для полоски в интерфейсе: шаг (название по-русски, интерфейс переводит), сколько из скольки, доля 0..1
+PROG = {"step": "", "done": 0, "total": 0, "frac": 0.0}
+
+
+def prog(step=None, done=0, total=0, frac=None):
+    if step is not None:
+        PROG["step"] = step
+    PROG.update(done=done, total=total)
+    if frac is not None:
+        PROG["frac"] = max(PROG["frac"], min(1.0, frac)) if frac else 0.0  # назад полоска не едет
+
+
 def clean_ram(mask):
     """Те же вызовы NtSetSystemInformation, что в Mem Reduct. Возвращает освобождённые байты."""
     before, was = mem()["used"], ctypes.c_bool()
+    areas = [(f, n) for f, n, _ in RAM_AREAS if mask & f]
+    step = lambda flag: prog(dict(areas).get(flag, ""), 0, 0, [f for f, _ in areas].index(flag) / max(1, len(areas))) if flag in dict(areas) else None
     for priv in (13, 5):  # SeProfileSingleProcess, SeIncreaseQuota
         ntdll.RtlAdjustPrivilege(priv, True, False, byref(was))
 
@@ -396,22 +410,30 @@ def clean_ram(mask):
         ntdll.NtSetSystemInformation(80, byref(c), sizeof(c))
 
     if mask & 0x01:
+        step(0x01)
         mem_list(2)  # MemoryEmptyWorkingSets
     if mask & 0x02:
+        step(0x02)
         fc = FileCacheInfo()
         fc.MinimumWorkingSet = fc.MaximumWorkingSet = ctypes.c_size_t(-1).value
         ntdll.NtSetSystemInformation(81, byref(fc), sizeof(fc))  # SystemFileCacheInformationEx
     if mask & 0x80:
+        step(0x80)
         flush_volumes()
     if mask & 0x10:
+        step(0x10)
         mem_list(3)  # MemoryFlushModifiedList
     if mask & 0x08:
+        step(0x08)
         mem_list(4)  # MemoryPurgeStandbyList
     if mask & 0x04:
+        step(0x04)
         mem_list(5)  # MemoryPurgeLowPriorityStandbyList
     if mask & 0x40:
+        step(0x40)
         ntdll.NtSetSystemInformation(155, None, 0)  # SystemRegistryReconciliationInformation
     if mask & 0x20:
+        step(0x20)
         ci = CombineInfo()
         ntdll.NtSetSystemInformation(130, byref(ci), sizeof(ci))  # SystemCombinePhysicalMemoryInformation
     return max(0, before - mem()["used"])
@@ -568,16 +590,18 @@ def scan(cat):
     return sum(size for _, size in _old_files(cat))
 
 
-def clean(cat):
-    """Удаляет файлы; занятые программами пропускает. Возвращает освобождённые байты."""
+def clean(cat, tick=None):
+    """Удаляет файлы; занятые программами пропускает. Возвращает освобождённые байты. tick(сделано, всего) — для полоски."""
     if len(cat) > 5:
         return cat[5](cat)
     if cat[1] is None:
         size = scan(cat)
         ctypes.windll.shell32.SHEmptyRecycleBinW(None, None, 7)  # без подтверждения/звука
         return size
-    freed = 0
-    for p, size in list(_old_files(cat)):
+    freed, files = 0, list(_old_files(cat))
+    for i, (p, size) in enumerate(files):
+        if tick and i % 25 == 0:
+            tick(i, len(files))
         try:
             os.chmod(p, stat.S_IWRITE)
             os.remove(p)
@@ -877,7 +901,7 @@ def recycle(path, undo=True):
     """undo — в корзину; если у диска её нет (флешка), Windows сама предупредит, что файл удалится навсегда.
     Без undo — сразу навсегда. Занятые файлы Windows пропустит, тогда часть папки останется."""
     buf = ctypes.create_unicode_buffer(path + "\0")  # список путей заканчивается двумя нулями
-    flags = (0x40 | 0x4000 if undo else 0) | 0x10 | 0x400  # ALLOWUNDO, WANTNUKEWARNING; NOCONFIRMATION, NOERRORUI
+    flags = (0x40 | 0x4000 if undo else 0) | 0x4 | 0x10 | 0x400  # ALLOWUNDO, WANTNUKEWARNING; SILENT, NOCONFIRMATION, NOERRORUI
     op = ShFileOp(None, 3, ctypes.addressof(buf), None, flags)  # FO_DELETE
     return ctypes.windll.shell32.SHFileOperationW(byref(op)) == 0 and not op.fAnyOperationsAborted and not os.path.lexists(path)
 
@@ -1336,7 +1360,7 @@ MV_HOLDERS = {"program files", "program files (x86)", "programs", "games", "apps
 MV_NOT_MAIN = re.compile(r"(?i)^(?:vc_?redist|vcredist|dxsetup|dotnet|createdump|squirrel|crashpad|repair|bugreport|errorreport|7z|7za)")
 MV_GENERIC = re.compile(r"(?i)^(?:electron|chromium|nw\.js|application|app|launcher|bootstrapper|setup|.*operating system.*|\W*)$")
 MV_CORP = re.compile(r"^(?:adobe|microsoft|nvidia|google|mozilla|autodesk|corel|maxon|logitech|logi|topaz|izotope|amd|intel|asus|msi)")
-MVS = MVJ = None  # последний поиск программ и последний перенос
+MVS = MVJ = MVU = None  # последний поиск программ, последний перенос, запущенный удалитель
 
 
 class MoveCancelled(Exception):
@@ -1379,6 +1403,28 @@ def vol_info(root):
     return (name.value, fs.value) if k32e.GetVolumeInformationW(root, name, 261, None, None, None, fs, 261) else ("", "")
 
 
+k32h = ctypes.WinDLL("kernel32", use_last_error=True)
+k32h.CreateFileW.restype = wintypes.HANDLE
+k32h.CreateFileW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
+k32h.DeviceIoControl.argtypes = (wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
+                                 ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p)
+k32h.CloseHandle.argtypes = (wintypes.HANDLE,)
+HDD = {}
+
+
+def is_hdd(letter):
+    """Жёсткий диск с головками (HDD): у него «штраф за поиск». С него программы запускаются заметно медленнее, чем с SSD."""
+    if letter not in HDD:
+        HDD[letter] = None
+        h = k32h.CreateFileW(f"\\\\.\\{letter}", 0, 3, None, 3, 0, None)  # без прав на чтение: только спросить про устройство
+        if h and h != wintypes.HANDLE(-1).value:
+            query, out, got = (ctypes.c_uint32 * 3)(7, 0, 0), (ctypes.c_uint32 * 3)(), wintypes.DWORD()  # StorageDeviceSeekPenaltyProperty
+            if k32h.DeviceIoControl(h, 0x2D1400, query, 12, out, 12, byref(got), None) and got.value >= 9:  # IOCTL_STORAGE_QUERY_PROPERTY
+                HDD[letter] = bool(out[2] & 0xFF)
+            k32h.CloseHandle(h)
+    return HDD[letter]
+
+
 def mv_drives():
     """Несъёмные диски и папка на каждом, куда переносить программы."""
     st, out, mask = load(), [], k32.GetLogicalDrives()
@@ -1394,7 +1440,8 @@ def mv_drives():
         system = letter.upper() == SYSTEM_DRIVE[:2].upper()
         saved = st["move_dirs"].get(letter, "")
         target = saved if saved[:2].upper() == letter else os.environ.get("ProgramFiles", root + "Program Files") if system else root + "Program Files"
-        out.append({"root": root, "letter": letter, "label": label, "fs": fs, "total": u.total, "free": u.free, "system": system, "target": target})
+        out.append({"root": root, "letter": letter, "label": label, "fs": fs, "total": u.total, "free": u.free, "system": system, "target": target,
+                    "hdd": bool(is_hdd(letter))})
     return out
 
 
@@ -1454,8 +1501,8 @@ def mv_find(root, job=None, depth=7):
                 entries = list(it)
         except OSError:
             continue
-        if any(e.name == ".git" for e in entries):
-            continue  # исходники в репозитории, а не установленная программа
+        if any(e.name in (".git", "CACHEDIR.TAG") for e in entries):
+            continue  # исходники в репозитории или папка сборки (cargo target), а не установленная программа
         if mv_counts(parts):
             exes = []
             for e in entries:
@@ -1496,6 +1543,51 @@ def mv_exes(p):
         return []
 
 
+def mv_deep_exes(p, depth=2):
+    """exe во вложенных папках: у NVIDIA App главный exe лежит в CEF, а в корне — только служебные."""
+    out, stack = [], [(p, 0)]
+    while stack and len(out) < 200:
+        d, n = stack.pop()
+        try:
+            for e in os.scandir(d):
+                if e.is_dir(follow_symlinks=False) and n < depth and mv_allowed(("x", e.name.lower())):
+                    stack.append((e.path, n + 1))
+                elif n and mv_main(e.name) and e.is_file(follow_symlinks=False):
+                    out.append(e.path)
+        except OSError:
+            pass
+    return out
+
+
+MV_UNINST = re.compile(r"(?i)unins\d{3}|uninst(?:all(?:er)?)?|uninstall .+")
+
+
+def mv_uninstaller(path):
+    """Удалитель в папке программы: unins000.exe (Inno), uninstall.exe и uninst.exe (NSIS), «Uninstall Waves Central.exe», Mp3tagUninstall.exe."""
+    base = norm(os.path.basename(path))
+    try:
+        names = [e.name for e in os.scandir(path) if e.name.lower().endswith(".exe") and e.is_file()]
+    except OSError:
+        return ""
+    for n in sorted(names, key=str.lower):
+        stem = n[:-4]
+        if MV_UNINST.fullmatch(stem) or stem.lower().endswith("uninstall") and len(pre := norm(stem[:-9])) >= 3 and (pre in base or base in pre):
+            return os.path.join(path, n)
+    return ""
+
+
+def mv_reg_for(path, apps, name):
+    """Запись «Программы и компоненты», чей удалитель или папка внутри этой программы. Из нескольких (в папке Steam — игры) берём похожую по имени."""
+    root = nc(path)
+    hits = [a for a in apps if any(q and (nc(q) == root or nc(q).startswith(root + os.sep))
+                                   for q in (exe_of(os.path.expandvars(a["cmd"])), a["location"]))]
+    like = [a for a in hits if mv_like(a["name"], path) or norm(name) and norm(VERSION_NOISE.sub(" ", a["name"])) in (norm(name), norm(os.path.basename(path)))]
+    if not hits:  # удалитель вне папки (NVIDIA: rundll32): только точное совпадение имени
+        want = {norm(name), norm(os.path.basename(path))} - {""}
+        like = [a for a in apps if norm(VERSION_NOISE.sub(" ", a["name"])) in want]
+    return (like or (hits if len(hits) == 1 else [None]))[0]
+
+
 def mv_main_exe(path, exes):
     """Основной exe: имя совпадает с папкой, он лежит повыше и он покрупнее."""
     corp = lambda n: MV_CORP.sub("", norm(n)) or norm(n)  # «Adobe» есть у всех exe Adobe: сравниваем то, что после
@@ -1529,7 +1621,7 @@ def exe_info(path):
     if ver_dll.VerQueryValueW(buf, r"\VarFileInfo\Translation", byref(p), byref(size)) and size.value >= 4:
         raw = ctypes.string_at(p, size.value)
         langs = [f"{int.from_bytes(raw[i:i + 2], 'little'):04x}{int.from_bytes(raw[i + 2:i + 4], 'little'):04x}" for i in range(0, len(raw) - 3, 4)]
-    for key in ("ProductName", "FileDescription", "CompanyName"):
+    for key in ("ProductName", "FileDescription", "CompanyName", "Comments"):
         for code in langs + ["040904b0", "040904e4", "041904b0"]:
             if ver_dll.VerQueryValueW(buf, rf"\StringFileInfo\{code}\{key}", byref(p), byref(size)) and size.value > 1:
                 if value := ctypes.wstring_at(p, size.value).split("\0")[0].strip():
@@ -1691,17 +1783,43 @@ def mv_moved():
     return m
 
 
+MV_CACHE = STATE.with_name("programs.json")  # прошлый поиск: при запуске программы видны сразу, а поиск идёт тихо в фоне
+
+
+def mv_cache_load():
+    try:
+        items = json.loads(MV_CACHE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {i["id"]: i for i in items if isinstance(i, dict) and i.get("id") and os.path.isdir(i.get("path", ""))}
+
+
+def mv_cache_save(s=None):
+    s = s or MVS
+    if not s or s.running and not s.cached:
+        return  # недоделанный первый поиск не сохраняем
+    try:
+        MV_CACHE.parent.mkdir(parents=True, exist_ok=True)
+        MV_CACHE.write_text(json.dumps(list(s.apps.values()), ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+
+
 class MvScan:
     def __init__(self):
         self.running, self.cancel, self.phase, self.dirs, self.current, self.error, self.apps = True, False, "find", 0, "", "", {}
+        self.gen, self.cached, self.changes = 0, False, []  # gen — номер полного списка; changes — переносы и удаления во время поиска
 
 
 def mv_scan_run(s):
     """Все несъёмные диски: сначала папки с программами, потом названия и значки, потом размеры."""
     try:
         mv_recover()
-        homes, drives, runs = {}, mv_drives(), launches()
-        for a in installed():  # у одной папки бывает несколько записей (After Effects и его TeamProjectsLocalHub): берём похожую по имени
+        cache = mv_cache_load()
+        if cache:  # показываем прошлый список сразу, новый соберём рядом и подменим целиком
+            s.apps, s.cached, s.gen = dict(cache), True, s.gen + 1
+        homes, drives, runs, regs = {}, mv_drives(), launches(), installed()
+        for a in regs:  # у одной папки бывает несколько записей (After Effects и его TeamProjectsLocalHub): берём похожую по имени
             if (h := app_home(a)) and os.path.isdir(h):
                 old, base = homes.get(nc(h)), norm(os.path.basename(h))
                 if not old or base in norm(a["name"]) and base not in norm(old["name"]):
@@ -1728,38 +1846,138 @@ def mv_scan_run(s):
                     and not (own == key or own.startswith(key + os.sep)):
                 kept.append(key)
         s.phase = "details"
+        fresh = {} if s.cached else s.apps
         for key in kept:
             path, exes = found[key]
             home = links.get(key, "")
             if home and home[:2].upper() == path[:2].upper() and nc(home) not in mine:
                 home = ""  # чужая ссылка в пределах диска — не наш перенос
             a = homes.get(key) or (homes.get(nc(home)) if home else None)
+            if old := cache.get(path):  # уже знакомая программа: название и значок с прошлого раза
+                fresh[path] = {**old, "home": home, "used": max(old.get("used") or 0, mv_used(path, home, exes, a, runs))}
+                continue
+            exes = exes + [e for e in mv_deep_exes(path) if e not in exes]
             exe = mv_main_exe(path, exes)
             info = exe_info(exe) if exe else {}
-            icon = a["icon"] if a and a["icon"].lower().endswith((".exe", ".ico")) and os.path.isfile(a["icon"]) else exe
             if a and info and not mv_like(a["name"], path):
                 a = None  # запись реестра о соседе по папке (у After Effects — TeamProjectsLocalHub): имя берём из самого exe
-            s.apps[path] = {"id": path, "path": path, "name": a["name"] if a else mv_name(info, path),
+            if not a:  # папка в реестре не записана или записана иначе: ищем по удалителю, который лежит в ней
+                a = mv_reg_for(path, regs, mv_name(info, path))
+            icon = a["icon"] if a and a["icon"].lower().endswith((".exe", ".ico")) and os.path.isfile(a["icon"]) else exe
+            pic = icon_data(icon)
+            for alt in sorted(exes, key=lambda e: (e.count(os.sep), -os.path.getsize(e) if os.path.isfile(e) else 0))[:4]:
+                if pic:
+                    break
+                pic = icon_data(alt)  # у главного exe бывает пустой значок: берём у соседа
+            fresh[path] = {"id": path, "path": path, "name": a["name"] if a else mv_name(info, path),
                             "publisher": (a["publisher"] if a else "") or info.get("CompanyName", ""), "version": a["version"] if a else "",
-                            "drive": path[:2].upper(), "home": home, "size": None, "icon": icon_data(icon),
+                            "drive": path[:2].upper(), "home": home, "size": None, "icon": pic, "uninst": bool(mv_uninstaller(path)),
                             "reg": a["id"] if a else "", "used": mv_used(path, home, exes, a, runs)}
+        if s.cached:
+            for old, new in s.changes:  # что успели перенести или удалить, пока шёл поиск
+                fresh.pop(old, None)
+                if new:
+                    fresh[new["id"]] = new
+            s.apps, s.gen = fresh, s.gen + 1
         s.phase = "sizes"
         for item in list(s.apps.values()):
             item["size"] = mv_measure(item["path"])[0]
         s.phase = "done"
+        s.running = False
+        mv_cache_save(s)
     except Exception as e:
         s.error, s.phase = str(e), "done"
     finally:
         s.running = False
 
 
+# ---------- что это за программа: описание из самого exe и из Википедии ----------
+ABOUT = STATE.with_name("about.json")
+ABOUT_LOCK = threading.Lock()
+SOFT_WORDS = ("программ", "приложени", "браузер", "редактор", "утилит", "компьютерн", "игр", "драйвер", "плагин", "сервис", "клиент",
+              "мессенджер", "платформ", "язык программирования", "операционн", "интерпретатор", "компилятор", "эмулятор", "медиаплеер",
+              "software", "application", "browser", "editor", "utility", "video game", "driver", "plug-in", "plugin", "service", "client",
+              "messenger", "platform", "programming language", "interpreter", "compiler", "emulator", "media player", "tool")
+
+
+def wiki(lang, **params):
+    url = f"https://{lang}.wikipedia.org/w/api.php?" + urllib.parse.urlencode({"format": "json", "formatversion": 2, **params})
+    req = urllib.request.Request(url, headers={"User-Agent": f"Yaytsechist/{VERSION} (Windows desktop app; https://github.com/{REPO})"})
+    with urllib.request.urlopen(req, timeout=8) as r:
+        return json.load(r)
+
+
+def about_name(name):
+    return " ".join(re.sub(r"[®™©]", " ", VERSION_NOISE.sub(" ", name)).split())
+
+
+def wiki_about(name, publisher, lang):
+    """Статья о программе: заголовок совпадает с названием (уточнение в скобках не в счёт: «Go (язык программирования)»),
+    это не страница значений, а в начале статьи — что это программа, игра, язык и подобное.
+    Название ищем целиком и без имени издателя впереди: «Mozilla Firefox» — это и «Firefox»."""
+    q = about_name(name)
+    first, rest = (q.split(" ", 1) + [""])[:2]
+    pub = norm(about_name(CORP.sub(" ", publisher or "")))
+    names = [q] + ([rest] if rest and len(norm(rest)) >= 4 and norm(rest) not in BLOCK and (norm(first) in pub or pub.startswith(norm(first)) or not pub) else [])
+    names += [n for n in (re.sub(r"(?i)\s+(?:desktop|app|client|launcher|for windows)$", "", q),) if n != q and len(norm(n)) >= 3]  # Telegram Desktop
+    keys = {norm(n) for n in names}
+    if not any(len(k) >= 2 for k in keys):
+        return None
+    for lang_ in dict.fromkeys((lang, "en")):
+        for query in dict.fromkeys(names):
+            for hit in wiki(lang_, action="query", list="search", srsearch=query, srlimit=6)["query"]["search"]:
+                if norm(re.sub(r"\s*\(.*\)$", "", hit["title"])) not in keys:
+                    continue
+                page = wiki(lang_, action="query", prop="extracts|pageprops", ppprop="disambiguation", exintro=1, explaintext=1,
+                            exsentences=3, redirects=1, titles=hit["title"])["query"]["pages"][0]
+                text = " ".join(page.get("extract", "").split())
+                low = text[:400].lower()
+                if page.get("pageprops") is not None or not text or not any(w in low for w in SOFT_WORDS):
+                    continue
+                return {"text": text, "title": page["title"],
+                        "url": f"https://{lang_}.wikipedia.org/wiki/" + urllib.parse.quote(page["title"].replace(" ", "_"))}
+    return None
+
+
+def mv_about(a, lang):
+    """Описание программы. Из exe — сразу; из Википедии — один раз, потом из кэша (неудачу помним неделю)."""
+    exes = mv_exes(a["path"]) + mv_deep_exes(a["path"])
+    exe = mv_main_exe(a["path"], exes)
+    info = exe_info(exe) if exe else {}
+    local = next((v for k in ("FileDescription", "Comments") if (v := info.get(k, "")) and norm(v) != norm(a["name"])), "")
+    out = {"exe": exe, "local": local, "product": info.get("ProductName", "")}
+    key = f"{lang}|{norm(about_name(a['name']))}"
+    with ABOUT_LOCK:
+        try:
+            cache = json.loads(ABOUT.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            cache = {}
+    hit = cache.get(key)
+    if hit is None or not hit.get("text") and time.time() - hit.get("t", 0) > 7 * 86400:
+        try:
+            hit = {**(wiki_about(a["name"], a.get("publisher", ""), lang) or {}), "t": int(time.time())}
+        except Exception:
+            return {**out, "offline": True}
+        with ABOUT_LOCK:
+            try:
+                cache = json.loads(ABOUT.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                cache = {}
+            cache[key] = hit
+            try:
+                ABOUT.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+            except OSError:
+                pass
+    return {**out, **{k: hit[k] for k in ("text", "title", "url") if hit.get(k)}}
+
+
 def mv_public(a):
-    return {k: a.get(k) for k in ("id", "name", "publisher", "version", "path", "drive", "home", "size", "icon", "reg", "used")}
+    return {k: a.get(k) for k in ("id", "name", "publisher", "version", "path", "drive", "home", "size", "icon", "reg", "used", "uninst")}
 
 
 def mv_busy(paths):
     """Запущенные из этих папок процессы: [(pid, путь к exe)]."""
-    roots = {nc(p) + os.sep for p in paths if p}
+    roots = {nc(x) + os.sep for p in paths if p for x in (p, os.path.realpath(p))}  # по ссылке процесс виден под настоящим путём
     arr, got, out = (wintypes.DWORD * 8192)(), wintypes.DWORD(), []
     k32e.K32EnumProcesses(arr, sizeof(arr), byref(got))
     for pid in arr[:got.value // 4]:
@@ -1827,7 +2045,7 @@ def mv_plan(a, letter):
                             f"Not enough space on {letter}: {hsize(a['size'])} needed, {hsize(d['free'])} free")}
     busy = sorted({os.path.basename(p) for _, p in mv_busy([src, link])}, key=str.casefold)
     return {"ok": True, "src": src, "link": link, "dest": dest, "back": back, "size": a["size"], "free": d["free"], "busy": busy,
-            "to": letter, "from": src[:2].upper()}
+            "to": letter, "from": src[:2].upper(), "slow": bool(is_hdd(letter)) and not is_hdd(src[:2].upper())}
 
 
 class MvJob:
@@ -1973,13 +2191,157 @@ def mv_run(job, record=True):
     job.phase = "done"
 
 
+def mv_forget(app_id, new=None):
+    """Программу перенесли (new — она на новом месте) или удалили: поправить список, запомнить для идущего поиска и кэш."""
+    MVS.apps.pop(app_id, None)
+    if new:
+        MVS.apps[new["id"]] = new
+    MVS.changes.append((app_id, new))
+    mv_cache_save()
+
+
 def mv_job(job):
     mv_run(job)
     if job.phase == "done" and MVS:
-        a = MVS.apps.pop(job.item["id"], job.item)
+        a = MVS.apps.get(job.item["id"], job.item)
         new = {**a, "id": job.result["dest"], "path": job.result["dest"], "drive": job.result["dest"][:2].upper(), "home": job.result["home"]}
-        MVS.apps[new["id"]] = new
+        mv_forget(a["id"], new)
         job.result["item"] = mv_public(new)
+
+
+# ---------- драйверы: обновления из Windows Update и старые копии в хранилище драйверов ----------
+# Обновления берём там же, где «Центр обновления Windows»: он подбирает драйвер по коду устройства, поэтому подходит именно этому железу.
+# Старые копии: в C:\Windows\System32\DriverStore после каждого обновления остаётся прежняя версия (у видеокарт — по гигабайту).
+# Удаляем только ту, у которой есть более новая версия того же драйвера и которой не пользуется ни одно устройство;
+# pnputil без /force всё равно откажется удалять драйвер, который занят.
+DRV_LOCK = threading.Lock()
+DRV = {"running": False, "updates": None, "old": None, "error": "", "results": None}
+
+
+def ps_utf8(script, on_line=None):
+    """PowerShell с выводом в UTF-8 (в названиях драйверов бывает кириллица). on_line — для построчного хода работы."""
+    p = subprocess.Popen(["powershell", "-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8;" + script],
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
+                         creationflags=subprocess.CREATE_NO_WINDOW)
+    out = []
+    for line in p.stdout:
+        out.append(line)
+        if on_line and line.startswith("@@"):
+            try:
+                on_line(json.loads(line[2:]))
+            except ValueError:
+                pass
+    p.wait()
+    return p.returncode, "".join(out)
+
+
+WU_SEARCH = "$s=New-Object -ComObject Microsoft.Update.Session;$q=$s.CreateUpdateSearcher();$r=$q.Search(\"IsInstalled=0 and Type='Driver' and IsHidden=0\");"
+
+
+def drv_updates():
+    code, out = ps_utf8(WU_SEARCH + "'@@'+(@($r.Updates|%{@{id=$_.Identity.UpdateID;title=$_.Title;cls=$_.DriverClass;maker=$_.DriverManufacturer;"
+                                     "model=$_.DriverModel;date=$_.DriverVerDate.ToString('yyyy-MM-dd');size=[int64]$_.MaxDownloadSize}})|ConvertTo-Json -Compress -Depth 3)")
+    line = next((l for l in out.splitlines() if l.startswith("@@")), None)
+    if line is None:
+        raise OSError(out.strip().splitlines()[-1] if out.strip() else "Windows Update не ответил")
+    data = json.loads(line[2:] or "[]")
+    return data if isinstance(data, list) else [data]
+
+
+def drv_install(ids):
+    """Скачать и поставить выбранные обновления по одному: так в полоске видно, какое сейчас и сколько осталось."""
+    results = []
+
+    def on(m):
+        n, i = max(1, m["n"]), m["i"] - 1
+        if m["step"] == "result":
+            results.append({"title": m["title"], "ok": m["code"] in (2, 3), "reboot": bool(m["reboot"])})
+        else:
+            prog(("Скачиваю: " if m["step"] == "download" else "Устанавливаю: ") + m["title"], m["i"], m["n"],
+                 (i + (0.15 if m["step"] == "download" else 0.6)) / n)
+
+    ids_ps = ",".join("'" + re.sub(r"[^0-9a-fA-F-]", "", i) + "'" for i in ids)
+    ps_utf8(WU_SEARCH + f"$ids=@({ids_ps});$list=@($r.Updates|?{{$ids -contains $_.Identity.UpdateID}});$n=$list.Count;$i=0;"
+            "foreach($u in $list){$i++;'@@'+(@{step='download';i=$i;n=$n;title=$u.Title}|ConvertTo-Json -Compress);"
+            "$c=New-Object -ComObject Microsoft.Update.UpdateColl;[void]$c.Add($u);$d=$s.CreateUpdateDownloader();$d.Updates=$c;[void]$d.Download();"
+            "'@@'+(@{step='install';i=$i;n=$n;title=$u.Title}|ConvertTo-Json -Compress);"
+            "$in=$s.CreateUpdateInstaller();$in.Updates=$c;$x=$in.Install();"
+            "'@@'+(@{step='result';i=$i;n=$n;title=$u.Title;code=[int]$x.ResultCode;reboot=$x.RebootRequired}|ConvertTo-Json -Compress)}", on)
+    return results
+
+
+def drv_ver(text):
+    """«03/29/2019 7.92.0.0» → ((2019, 3, 29), (7, 92, 0, 0))."""
+    m = re.match(r"\s*(\d+)/(\d+)/(\d+)\s+([\d.]+)", text or "")
+    return ((int(m[3]), int(m[1]), int(m[2])), tuple(int(x) for x in m[4].split(".") if x)) if m else ((0, 0, 0), ())
+
+
+def drv_packages():
+    import xml.etree.ElementTree as ET
+    r = subprocess.run(["pnputil", "/enum-drivers", "/format", "xml"], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+    root = ET.fromstring(r.stdout.decode("utf-8", "replace").lstrip("\ufeff"))
+    return [{"name": d.get("DriverName", ""), "orig": d.findtext("OriginalName", ""), "provider": d.findtext("ProviderName", ""),
+             "cls": d.findtext("ClassName", ""), "ver": d.findtext("DriverVersion", "")} for d in root.iter("Driver")]
+
+
+def drv_in_use():
+    code, out = ps_utf8("(Get-CimInstance Win32_PnPSignedDriver).InfName|Sort-Object -Unique")
+    return {l.strip().lower() for l in out.splitlines() if l.strip()}
+
+
+def drv_store_dirs():
+    """Папки хранилища драйверов: (имя inf, дата и версия из DriverVer) → папка. По ней считаем, сколько места займёт копия."""
+    repo, out = os.path.join(W, "System32", "DriverStore", "FileRepository"), {}
+    try:
+        dirs = list(os.scandir(repo))
+    except OSError:
+        return out
+    for d in dirs:
+        inf = d.name.split("_", 1)[0] if ".inf_" in d.name else ""
+        try:
+            raw = open(os.path.join(d.path, inf), "rb").read(65536)
+        except OSError:
+            continue
+        text = raw.decode("utf-16", "replace") if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else raw.decode("latin-1")
+        if m := re.search(r"(?im)^\s*DriverVer\s*=\s*([\d/]+)\s*,\s*([\d.]+)", text):
+            out[(inf.lower(), drv_ver(f"{m[1]} {m[2]}"))] = d.path
+    return out
+
+
+def drv_old():
+    """Старые копии драйверов: та же исходная inf, тот же издатель и класс, есть версия новее, а устройства этой не пользуются."""
+    pk, used, dirs = drv_packages(), drv_in_use(), drv_store_dirs()
+    groups = {}
+    for d in pk:
+        groups.setdefault((d["orig"].lower(), d["provider"].lower(), d["cls"].lower()), []).append(d)
+    old = []
+    for items in groups.values():
+        if len(items) < 2:
+            continue
+        items.sort(key=lambda d: drv_ver(d["ver"]), reverse=True)
+        for d in items[1:]:
+            if d["name"].lower() in used or drv_ver(d["ver"]) >= drv_ver(items[0]["ver"]):
+                continue
+            folder = dirs.get((d["orig"].lower(), drv_ver(d["ver"])))
+            old.append({**d, "newest": items[0]["ver"], "size": dir_size(folder) if folder else 0, "folder": folder or ""})
+    return sorted(old, key=lambda d: -d["size"])
+
+
+def drv_delete(names):
+    known = {d["name"].lower() for d in DRV["old"] or []}
+    done, freed, failed = 0, 0, []
+    todo = [n for n in names if n.lower() in known]  # удаляем только то, что сами нашли
+    for i, n in enumerate(todo):
+        d = next(x for x in DRV["old"] if x["name"].lower() == n.lower())
+        prog("Удаляю старый драйвер: " + (d["provider"] or d["orig"]), i + 1, len(todo), i / max(1, len(todo)))
+        code, out = run("pnputil", "/delete-driver", n)
+        if code == 0:
+            done, freed = done + 1, freed + d["size"]
+        else:
+            failed.append(d["orig"])
+    prog("", frac=1)
+    DRV["old"] = [d for d in DRV["old"] if d["name"].lower() not in {n.lower() for n in todo} or d["orig"] in failed]
+    return {"done": done, "freed": freed, "failed": failed}
 
 
 # ---------- состояние и окно ----------
@@ -2017,7 +2379,7 @@ def save(data):
 
 # ---------- обновление и язык ----------
 
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 REPO, ASSET = "fggtf24-cyber/yaytsechist", "Yaytsechist.exe"
 TITLES = {"ru": "Яйцечист", "en": "Yaytsechist"}
 
@@ -2033,9 +2395,24 @@ def tr(ru, en):
 
 def make_shortcut(lnk, exe):
     """Windows ищет программы по ярлыкам в «Пуске»: без него «яйцечист» не найдётся, файл-то называется латиницей."""
+    # WScript.Shell пишет путь в ANSI: с «Яйцечист» в пути цель становится пустой, и «Пуск» ярлык прячет.
+    # Поэтому ярлык рождается под латинским именем, путь в него пишет юникодный Shell.Application, а имя даём уже потом.
     q = lambda s: s.replace("'", "''")
-    ps(f"$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{q(lnk)}');"
-       f"if($s.TargetPath -ne '{q(exe)}'){{$s.TargetPath='{q(exe)}';$s.WorkingDirectory='{q(os.path.dirname(exe))}';$s.Save()}}")
+    folder, tmp = os.path.dirname(lnk), "yaytsechist-new.lnk"
+    code, _ = ps(f"$a=New-Object -ComObject Shell.Application;$d=$a.NameSpace('{q(folder)}');$f=$d.ParseName('{q(os.path.basename(lnk))}');"
+                 f"if($f -and $f.GetLink.Path -eq '{q(exe)}'){{exit 0}};"
+                 f"$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{q(os.path.join(folder, tmp))}');$s.TargetPath=$env:SystemRoot+'\\explorer.exe';$s.Save();"
+                 f"$l=$d.ParseName('{tmp}').GetLink;$l.Path='{q(exe)}';$l.WorkingDirectory='{q(os.path.dirname(exe))}';$l.SetIconLocation('{q(exe)}',0);$l.Save();exit 3")
+    if code == 3:
+        os.replace(os.path.join(folder, tmp), lnk)
+
+
+def shortcut_name(st):
+    """Имя ярлыка в «Пуске» — то, что человек наберёт в поиске: по-русски, если язык русский или есть русская раскладка."""
+    layouts = (ctypes.c_void_p * 32)()
+    n = ctypes.windll.user32.GetKeyboardLayoutList(32, layouts)
+    ru = lang_of(st) == "ru" or any((layouts[i] or 0) & 0x3FF == 0x19 for i in range(n))
+    return TITLES["ru" if ru else "en"]
 
 
 def find_window():
@@ -2060,10 +2437,12 @@ def update_download(info, dest):
     """Скачивает новый exe и сверяет размер и SHA-256 из релиза. Битый файл не оставляет."""
     h = hashlib.sha256()
     try:
+        prog("Скачиваю обновление", frac=0)
         with urllib.request.urlopen(info["url"], timeout=30) as r, open(dest, "wb") as f:
             while chunk := r.read(1 << 20):
                 h.update(chunk)
                 f.write(chunk)
+                prog("Скачиваю обновление", f.tell(), info["size"], f.tell() / max(1, info["size"]))
         if os.path.getsize(dest) != info["size"] or (info["sha256"] and h.hexdigest() != info["sha256"]):
             raise ValueError("файл обновления повреждён")
     except Exception:
@@ -2152,15 +2531,33 @@ class Api:
             import webview
             webview.windows[0].set_title(TITLES[value])
 
+    def progress(self):
+        return PROG
+
     def scan(self):
-        return [scan(c) for c in CATEGORIES]
+        prog("", frac=0)
+        out = []
+        for i, c in enumerate(CATEGORIES):
+            prog(c[0], i, len(CATEGORIES), i / len(CATEGORIES))
+            out.append(scan(c))
+        return out
 
     def clean_disk(self):
-        cats = load()["cats"]
-        return sum(clean(c) for c in CATEGORIES if cats.get(c[0], c[3]))
+        st = load()["cats"]
+        cats, freed = [c for c in CATEGORIES if st.get(c[0], c[3])], 0
+        prog("", frac=0)
+        for i, c in enumerate(cats):
+            base = i / max(1, len(cats))
+            prog(c[0], 0, 0, base)
+            freed += clean(c, lambda d, n: prog(c[0], d, n, base + d / max(1, n) / len(cats)))
+        prog("", frac=1)
+        return freed
 
     def clean_ram(self):
-        return clean_ram(load()["ram_mask"])
+        prog("", frac=0)
+        r = clean_ram(load()["ram_mask"])
+        prog("", frac=1)
+        return r
 
     def antilag(self):
         st, nv = load(), 0
@@ -2359,12 +2756,16 @@ class Api:
             MVS = MvScan()
             threading.Thread(target=mv_scan_run, args=(MVS,), daemon=True).start()
 
-    def mv_state(self, have=0):
+    def mv_state(self, have=0, gen=-1):
         """Ход поиска. Программы со значками приходят по мере готовности: have — сколько их уже у интерфейса.
+        Если список подменили целиком (показали кэш, потом новый поиск), gen другой — отдаём весь список заново.
         Размеры — все посчитанные на сейчас."""
         s = MVS
-        out = {"running": s.running, "phase": s.phase, "dirs": s.dirs, "current": s.current, "error": s.error}
+        out = {"running": s.running, "phase": s.phase, "dirs": s.dirs, "current": s.current, "error": s.error,
+               "gen": s.gen, "cached": s.cached}
         apps = list(s.apps.values())
+        if gen != s.gen:
+            have, out["reset"] = 0, True
         out["apps"] = [mv_public(a) for a in apps[have:]]
         if s.phase in ("sizes", "done"):
             out["sizes"] = {a["id"]: a["size"] for a in apps if a["size"] is not None}
@@ -2414,8 +2815,30 @@ class Api:
         j = MVJ
         return {"phase": j.phase, "total": j.total, "copied": j.copied, "file": j.file, "error": j.error, "result": j.result}
 
+    def mv_uninstall(self, app_id):
+        """Программа без записи в «Программах и компонентах», но со своим удалителем в папке (unins000.exe и подобные) — запустить его."""
+        global MVU
+        a = MVS and MVS.apps.get(app_id)
+        exe = a and mv_uninstaller(a["path"])
+        if not exe:
+            return tr("Удалитель не нашёлся", "Uninstaller not found")
+        try:
+            MVU = subprocess.Popen([exe], cwd=a["path"])
+        except OSError as e:
+            return str(e)
+
+    def mv_uninstall_state(self, app_id):
+        """Удалитель Inno сразу копирует себя во временную папку и выходит: конец удаления — это пропавший главный exe."""
+        a = MVS and MVS.apps.get(app_id)
+        gone = not a or not os.path.isdir(a["path"]) or not mv_exes(a["path"])
+        if gone and a:
+            if a["home"] and _is_link(a["home"]) and not os.path.isdir(a["path"]):
+                os.rmdir(a["home"])
+            mv_forget(app_id)
+        return {"running": bool(MVU and MVU.poll() is None), "gone": gone}
+
     def mv_delete(self, app_id, kill=False):
-        """Программа без удалителя (портативная): папку — в корзину, ссылку на старом месте — убрать."""
+        """Программа без удалителя (портативная): папку удалить совсем (иначе место на диске не освободится), ссылку на старом месте — убрать."""
         a = MVS and MVS.apps.get(app_id)
         if not a or not os.path.isdir(a["path"]):
             return {"error": tr("Папки программы уже нет", "The program folder is gone")}
@@ -2427,12 +2850,12 @@ class Api:
                 return {"busy": sorted({os.path.basename(p) for _, p in mv_busy(paths)}, key=str.casefold)}
             mv_kill(paths)
             time.sleep(1)
-        if not recycle(a["path"]):
+        if not recycle(a["path"], undo=False):
             return {"error": tr("Часть файлов занята и не удалилась", "Some files are in use and were not deleted")}
         if a["home"] and _is_link(a["home"]):
             os.rmdir(a["home"])
         mv_moved()  # забыть перенос, ссылки больше нет
-        MVS.apps.pop(app_id, None)
+        mv_forget(app_id)
         return {"ok": True, "freed": a["size"] or 0}
 
     def mv_prune(self):
@@ -2441,12 +2864,122 @@ class Api:
             return []
         gone = [i for i, a in list(MVS.apps.items()) if not os.path.isdir(a["path"])]
         for i in gone:
-            MVS.apps.pop(i, None)
+            mv_forget(i)
         return gone
+
+    def mv_about(self, app_id):
+        a = MVS and MVS.apps.get(app_id)
+        return mv_about(a, lang_of(load())) if a else {}
+
+    def mv_reveal(self, app_id):
+        a = MVS and MVS.apps.get(app_id)
+        if a and os.path.isdir(a["path"]):
+            subprocess.Popen(["explorer", a["path"]])
+
+    def open_url(self, url):
+        if str(url).startswith("https://") and ".wikipedia.org/wiki/" in url:
+            os.startfile(url)
+
+    # ---------- окно без системного заголовка: свои кнопки и перетаскивание ----------
+
+    def win(self, what):
+        h = MAIN_HWND or find_window()
+        if not h:
+            return
+        u32 = ctypes.windll.user32
+        if what == "drag":  # как если бы потянули за заголовок: работают прилипание к краям и встряхивание
+            pt = wintypes.POINT()
+            u32.GetCursorPos(byref(pt))
+            u32.ReleaseCapture()
+            u32.PostMessageW(h, 0xA1, 2, (pt.y & 0xFFFF) << 16 | pt.x & 0xFFFF)  # WM_NCLBUTTONDOWN, HTCAPTION
+        elif what == "top":
+            u32.ReleaseCapture()
+            u32.PostMessageW(h, 0xA1, 12, 0)  # HTTOP: тянуть за верхний край
+        elif what == "min":
+            u32.ShowWindow(h, 6)
+        elif what == "max":
+            u32.ShowWindow(h, 9 if u32.IsZoomed(h) else 3)
+        elif what == "close":
+            u32.PostMessageW(h, 0x10, 0, 0)  # WM_CLOSE — как крестик Windows
+
+    # ---------- драйверы ----------
+
+    def drv_scan(self):
+        """Долго (Windows Update ищет до минуты): идёт в фоне, интерфейс спрашивает drv_state."""
+        if DRV["running"]:
+            return
+
+        def work():
+            try:
+                prog("Ищу старые копии драйверов", frac=.05)
+                DRV["old"] = drv_old()
+                prog("Спрашиваю Windows Update, какие драйверы новее", frac=.3)
+                DRV["updates"] = drv_updates()
+                prog("", frac=1)
+            except Exception as e:
+                DRV["error"] = str(e)
+            finally:
+                DRV["running"] = False
+
+        DRV.update(running=True, error="", results=None)
+        threading.Thread(target=work, daemon=True).start()
+
+    def drv_state(self):
+        return DRV
+
+    def drv_install(self, ids):
+        prog("", frac=0)
+        res = drv_install(ids)
+        prog("", frac=1)
+        done = {r["title"] for r in res if r["ok"]}
+        DRV["updates"] = [u for u in DRV["updates"] or [] if u["title"] not in done]
+        return res
+
+    def drv_clean(self, names):
+        prog("", frac=0)
+        return drv_delete(names)
+
+    def win_move(self, dx, dy):
+        """Запасной способ двигать окно, если системное перетаскивание не подхватилось: сдвиг в пикселях экрана."""
+        h, r = MAIN_HWND or find_window(), wintypes.RECT()
+        if h and not ctypes.windll.user32.IsZoomed(h) and ctypes.windll.user32.GetWindowRect(h, byref(r)):
+            ctypes.windll.user32.SetWindowPos(h, None, r.left + int(dx), r.top + int(dy), 0, 0, 0x15)  # NOSIZE | NOZORDER | NOACTIVATE
 
     def mv_cancel(self):
         if MVJ:
             MVJ.cancel = True
+
+
+WNDPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+u32w = ctypes.WinDLL("user32")
+u32w.CallWindowProcW.restype = ctypes.c_ssize_t
+u32w.CallWindowProcW.argtypes = (ctypes.c_void_p, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+u32w.SetWindowLongPtrW.restype = ctypes.c_void_p
+u32w.SetWindowLongPtrW.argtypes = (wintypes.HWND, ctypes.c_int, ctypes.c_void_p)
+u32w.SetWindowPos.argtypes = (wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT)
+u32w.IsZoomed.argtypes = (wintypes.HWND,)
+_KEEP = []
+MAIN_HWND = 0
+
+
+def hide_caption(h):
+    """WM_NCCALCSIZE: отдаём клиентской части и полосу заголовка. Бока и низ остаются рамкой — за них окно тянется как обычно.
+    Развёрнутое окно Windows выдвигает за край экрана на толщину рамки — сверху её возвращаем, иначе срежется верх."""
+    old = None
+
+    def proc(hwnd, msg, wp, lp):
+        if msg == 0x83 and wp:
+            rc = ctypes.cast(lp, ctypes.POINTER(wintypes.RECT)).contents
+            top = rc.top
+            r = u32w.CallWindowProcW(old, hwnd, msg, wp, lp)
+            rc.top = top + (ctypes.windll.user32.GetSystemMetrics(33) + ctypes.windll.user32.GetSystemMetrics(92) if u32w.IsZoomed(hwnd) else 0)
+            return r
+        return u32w.CallWindowProcW(old, hwnd, msg, wp, lp)
+
+    cb = WNDPROC(proc)
+    _KEEP.append(cb)  # иначе сборщик мусора уберёт функцию, а Windows продолжит её звать
+    old = u32w.SetWindowLongPtrW(h, -4, ctypes.cast(cb, ctypes.c_void_p))  # GWLP_WNDPROC
+    u32w.SetWindowPos(h, None, 0, 0, 0, 0, 0x27)  # SWP_FRAMECHANGED | NOMOVE | NOSIZE | NOZORDER
 
 
 def gui(check=False):
@@ -2467,12 +3000,17 @@ def gui(check=False):
                               width=1120, height=720, min_size=(900, 600), background_color="#191919")
 
     def titlebar():
-        """Заголовок в цвет левой панели. Цвета — 0xBBGGRR, работает с Windows 11; на Windows 10 остаётся системный."""
+        """Окно без полосы заголовка: рамка, тень, скругления и прилипание к краям остаются системными (окно всё так же
+        «с заголовком» для Windows), а место заголовка отдаём интерфейсу — там свои кнопки, как в macOS."""
+        global MAIN_HWND
         w.events.shown.wait(10)
-        h = find_window()
-        # тёмные значки кнопок, рамка, фон заголовка, текст заголовка
-        for attr, value in ((20, 1), (34, 0x202020), (35, 0x202020), (36, 0xD4D4D4)):
+        try:
+            h = MAIN_HWND = int(w.native.Handle.ToInt64())  # своё окно, а не первое попавшееся с таким заголовком
+        except Exception:
+            h = find_window()
+        for attr, value in ((20, 1), (34, 0x1B1B1E), (33, 2)):  # тёмная тема, цвет рамки, скруглённые углы
             ctypes.windll.dwmapi.DwmSetWindowAttribute(h, attr, byref(ctypes.c_int(value)), 4)
+        hide_caption(h)
 
     def probe():
         for _ in range(60):
@@ -2488,7 +3026,11 @@ def gui(check=False):
         # из Temp нас запускает чужой установщик (копия exe как old-uninstaller.exe): этот путь в реестр и ярлык писать нельзя
         if FROZEN and not os.path.normcase(os.path.realpath(sys.executable)).startswith(os.path.normcase(os.path.realpath(tempfile.gettempdir())) + os.sep):
             programs = Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
-            threading.Thread(target=lambda: (make_shortcut(str(programs / f"{TITLES[lang_of(load())]}.lnk"), sys.executable),
+            name = shortcut_name(load())
+            for other in TITLES.values():  # ярлык под другим именем — от прошлых версий, второй в поиске не нужен
+                if other != name:
+                    (programs / f"{other}.lnk").unlink(missing_ok=True)
+            threading.Thread(target=lambda: (make_shortcut(str(programs / f"{name}.lnk"), sys.executable),
                                              sync_menu(load()["menu_on"]), sync_hooks(load()["hook_on"])), daemon=True).start()
         titlebar()
         if check:
@@ -2513,6 +3055,20 @@ def mv_selftest():
         want = {r"Program Files\Foo", r"Games\Bar", r"Games\Solo", r"Users\me\AppData\Local\Discord"}
         assert {v[0] for v in found.values()} == {os.path.join(root, p) for p in want}, found
         assert mv_main_exe(os.path.join(root, "Foo"), [os.path.join(root, "a", "zzz.exe"), os.path.join(root, "foo.exe")]).endswith("foo.exe")
+        os.makedirs(os.path.join(root, "dev", "target", "release"))  # папка сборки Rust — не программа
+        Path(root, "dev", "target", "CACHEDIR.TAG").write_text("Signature: 8a477f597d28d172789f06886806bc55")
+        Path(root, "dev", "target", "release", "hello.exe").write_bytes(b"MZ")
+        assert not any("target" in v[0] for v in mv_find(root)[0].values()), "кэш сборки принят за программу"
+        nv = os.path.join(root, "NVIDIA App")  # главный exe во вложенной папке, удалители разных видов
+        os.makedirs(os.path.join(nv, "CEF"))
+        for f in (os.path.join("CEF", "NVIDIA App.exe"), "DarkModeCheck.exe", "NetFltUninstall.exe"):
+            Path(nv, f).write_bytes(b"MZ")
+        assert mv_main_exe(nv, mv_exes(nv) + mv_deep_exes(nv)).endswith("NVIDIA App.exe")
+        assert not mv_uninstaller(nv), "чужой удалитель драйвера принят за удалитель программы"
+        for f in ("unins000.exe", "Uninstall NVIDIA App.exe", "NVIDIAAppUninstall.exe", "uninst.exe"):
+            Path(nv, f).write_bytes(b"MZ")
+            assert mv_uninstaller(nv), f
+            os.remove(os.path.join(nv, f))
     with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
         src, dest = os.path.join(a, "App"), os.path.join(b, "Program Files", "App")
         os.makedirs(os.path.join(src, "sub"))
@@ -2642,8 +3198,14 @@ def selftest():
         assert os.path.exists(os.path.join(tmp, "project.aep")), "очистка кэша удалила файл пользователя"
     with tempfile.TemporaryDirectory() as tmp:
         lnk = os.path.join(tmp, "Яйцечист.lnk")
-        make_shortcut(lnk, r"C:\Windows\notepad.exe")
-        assert os.path.exists(lnk), "ярлык с русским именем не создался"
+        exe = os.path.join(tmp, "Яйцечист", "Yaytsechist.exe")
+        os.makedirs(os.path.dirname(exe))
+        shutil.copy(r"C:\Windows\notepad.exe", exe)
+        make_shortcut(lnk, exe)
+        code, out = ps(f"$a=New-Object -ComObject Shell.Application;$a.NameSpace('{tmp}').ParseName('Яйцечист.lnk').GetLink.Path -eq '{exe}'")
+        assert "True" in out, "ярлык с русским путём вышел пустым"
+        make_shortcut(lnk, exe)  # второй раз ничего не трогает
+        assert sorted(os.listdir(tmp)) == ["Яйцечист", "Яйцечист.lnk"], os.listdir(tmp)
     old = migrate_cats([True] * 8 + [False])
     assert old["Корзина"] and old["Кэш After Effects"] is False and "Предыдущая версия Windows" not in old
     assert migrate_cats({"Корзина": False}) == {"Корзина": False} and scan(CATEGORIES[-1]) == -1
